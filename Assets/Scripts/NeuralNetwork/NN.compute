@@ -1,0 +1,461 @@
+//startingActivationIndex is the sum of the user inputs and all preceding layer neuron counts
+//startingWeightIndex is a sum of all previous inputs * outputs
+struct hiddenLayerData
+{
+    int startingActivationIndex;
+    int startingWeightIndex;
+    int startingBiasIndex;
+    
+    int numHiddenInputs;
+    int numHiddenOutputs;
+};
+
+StructuredBuffer<hiddenLayerData> layerData;
+StructuredBuffer<float> weights;
+StructuredBuffer<float> biases;
+
+//ping-pong buffers
+StructuredBuffer<float> inputData;
+RWStructuredBuffer<float> outputData;
+
+int numHiddenLayers;
+int currentHiddenLayer;
+int numEvaluationSamples;
+
+//helpers
+float getWeight(int inputNum, int outputNum, int startingIndex, int numHiddenOutputs)
+{
+    int idx = outputNum + inputNum * numHiddenOutputs + startingIndex;
+    return weights[idx];
+}
+
+float getBias(int outputNum, int startingIndex)
+{
+    int idx = outputNum + startingIndex;
+    return biases[idx];
+}
+
+float sigmoidTanh(float weightedInput)
+{
+    return tanh(weightedInput) * 0.5 + 0.5;
+}
+
+//float sigmoidExp(float weightedInput)
+//{
+//    return 1.0 / (1.0 + exp(-weightedInput));
+//}
+
+void evaluateHiddenLayerAtOutput(int hiddenLayerNum, int sampleNum, int outNum)
+{
+    hiddenLayerData d = layerData[hiddenLayerNum];
+    int numOutputs = d.numHiddenOutputs;
+    int numInputs = d.numHiddenInputs;
+    int startingWeightIndex = d.startingWeightIndex;
+
+    //begin with bias (y intercept)
+    float weightedInput = getBias(outNum, d.startingBiasIndex);
+        
+    //linear regression
+    for (int inNum = 0; inNum < numInputs; inNum++)
+    {
+        int inputIdx = inNum + numInputs * sampleNum;
+        weightedInput += getWeight(inNum, outNum, startingWeightIndex, numOutputs) * inputData[inputIdx];
+    }
+        
+    //put weightedInput through a specific sigmoid function to remap the values to (0, 1)
+    if (hiddenLayerNum < numHiddenLayers - 1) weightedInput = sigmoidTanh(weightedInput);
+    int outputIdx = outNum + numOutputs * sampleNum;
+    outputData[outputIdx] = weightedInput;
+}
+
+#pragma kernel evaluateLayer
+
+[numthreads(8,8,1)]
+void evaluateLayer (uint3 id : SV_DispatchThreadID)
+{
+    if (currentHiddenLayer >= numHiddenLayers)
+        return;
+    hiddenLayerData d = layerData[currentHiddenLayer];
+    
+    int outputNum = id.x;
+    if (outputNum >= d.numHiddenOutputs)
+        return;
+    
+    int sampleNum = id.y;
+    if (id.y >= (uint) numEvaluationSamples)
+        return;
+    
+    evaluateHiddenLayerAtOutput(currentHiddenLayer, sampleNum, outputNum);
+}
+
+//training
+int numSamples;
+int numPuzzles;
+
+//this structuredBuffer should be sent with the input data already stored
+RWStructuredBuffer<float> activations;
+
+//sampleStride is the sum of every neuron in every layer
+int sampleStride;
+
+void setActivation(float activation, int layerLStartingIndex, int sampleNum, int outputNeuronNum)
+{
+    activations[sampleNum * sampleStride + layerLStartingIndex + outputNeuronNum] = activation;
+}
+
+float getActivation(int layerLm1StartingIndex, int sampleNum, int outputNeuronNum)
+{
+    return activations[sampleNum * sampleStride + layerLm1StartingIndex + outputNeuronNum];
+}
+
+void evaluateHiddenTrainingLayerAtOutput(int hiddenLayerNum, int outNum, int sampleNum)
+{
+    hiddenLayerData d = layerData[hiddenLayerNum];
+    int numOutputs = d.numHiddenOutputs;
+    int numInputs = d.numHiddenInputs;
+    int startingActivationIndex = d.startingActivationIndex;
+    int startingWeightIndex = d.startingWeightIndex;
+
+    int inputStartingIndex = hiddenLayerNum == 0 ? 0 : layerData[hiddenLayerNum - 1].startingActivationIndex;
+    
+    //begin with bias (y intercept)
+    float weightedInput = getBias(outNum, d.startingBiasIndex);
+        
+    //linear regression
+    for (int inNum = 0; inNum < numInputs; inNum++)
+    {
+        weightedInput += getWeight(inNum, outNum, startingWeightIndex, numOutputs) * getActivation(inputStartingIndex, sampleNum, inNum);
+    }
+        
+    //put weightedInput through a specific sigmoid function to remap the values to (0, 1)
+    //we want output layer to be raw
+    if (hiddenLayerNum < numHiddenLayers - 1) weightedInput = sigmoidTanh(weightedInput);
+    setActivation(weightedInput, d.startingActivationIndex, sampleNum, outNum);
+}
+
+#pragma kernel evaluateTrainingLayer
+
+[numthreads(8, 8, 1)]
+void evaluateTrainingLayer(uint3 id : SV_DispatchThreadID)
+{
+    if (currentHiddenLayer >= numHiddenLayers)
+        return;
+    hiddenLayerData d = layerData[currentHiddenLayer];
+    
+    int outputNum = id.x;
+    int sampleNum = id.y;
+    
+    if (sampleNum >= numSamples || outputNum >= d.numHiddenOutputs)
+        return;
+    
+    evaluateHiddenTrainingLayerAtOutput(currentHiddenLayer, outputNum, sampleNum);
+}
+
+//this is the NN's "custom function"
+//this & sizing params are where a lot of the ideas happen
+float determineLossMSE(float incorrect, float correct)
+{
+    float s = incorrect - correct;
+    return s * s;
+}
+
+//incredibly basic for now
+float determineDerivativeOfLossMSE(float incorrect, float correct)
+{
+    float s = incorrect - correct;
+    return 2 * s;
+}
+
+#define THREAD_COUNT 256
+
+//lossScratch is for parallel reduction
+groupshared float lossScratch[THREAD_COUNT];
+RWStructuredBuffer<float> sampleLosses;
+
+RWStructuredBuffer<float> writeDeltas;
+StructuredBuffer<float> correctAnswers;
+
+StructuredBuffer<float> sampleTrainingWeights;
+
+//depricated
+//StructuredBuffer<int> unsolvedCount;
+//StructuredBuffer<int> unsolvedMask;
+
+//depricated, used when comparing 729 outputs per sample
+float determineSoftMax(uint neuronOutput, int startingActivationIndex, int sampleNum, int outputNeurons, out float loss, out float target)
+{
+    int outIndex = sampleNum * sampleStride + startingActivationIndex + neuronOutput;
+    
+    //index of the output corresponding to 0; groups the cell's nine possible numbers together
+    int initialIndex = outIndex - neuronOutput % 9;
+
+    
+    //find the max for stable exponents
+    float m = activations[initialIndex];
+    for (int j = 0; j < 9; j++)
+    {
+        m = max(activations[initialIndex + j], m);
+    }
+    
+    float sum = 0.0;
+    for (int i = 0; i < 9; i++)
+    {
+        float value = exp(activations[initialIndex + i] - m);
+        sum += value;
+    }
+    float probability = exp(activations[outIndex] - m) / sum;
+    target = correctAnswers[sampleNum * outputNeurons + neuronOutput];
+    
+    //adding target is a 0 or 1 multiplier that filters out everything
+    //but the correct answer
+    loss = target * (m + log(sum) - activations[outIndex]);
+    
+    return probability;
+}
+
+//used for 9 outputs per sample model
+float determineSimplifiedSoftMax(uint neuronOutput, int startingActivationIndex, int sampleNum, int outputNeurons, out float loss, out float target)
+{
+    //initial index no longer needs to directly find the corresponding cell because new sample model already refers to a specific cell
+    int initialIndex = sampleNum * sampleStride + startingActivationIndex;
+    int outIndex = initialIndex + neuronOutput;
+    
+    //find the max for stable exponents
+    float m = activations[initialIndex];
+    for (int j = 0; j < outputNeurons; j++)
+    {
+        m = max(activations[initialIndex + j], m);
+    }
+    
+    float sum = 0.0;
+    for (int i = 0; i < outputNeurons; i++)
+    {
+        float value = exp(activations[initialIndex + i] - m);
+        sum += value;
+    }
+     
+    //sum is now e^sum(logits - maxLogit) so they are scaled 0 - 1 (max logit is e^0 => 1.0)
+    //find the probability of our current output neuron
+    float probability = exp(activations[outIndex] - m) / sum;
+    target = correctAnswers[sampleNum * outputNeurons + neuronOutput];
+    
+    //adding target is a 0 or 1 multiplier that filters out everything
+    //but the correct answer
+    loss = target * (m + log(sum) - activations[outIndex]);
+    
+    return probability;
+    
+}
+
+float determineLossCrossEntropy(float correctOutput)
+{
+    return -log(correctOutput);
+}
+
+#pragma kernel evaluateCost
+
+//DEPRICATED
+//each group calculates calculates one sample
+//each thread handles subset of sample (sample/thread_count)
+
+//New:
+//each thread handles a sample/cell
+[numthreads(64, 1, 1)]
+void evaluateCost(uint3 id : SV_DispatchThreadID)
+{
+    uint sample = id.x;
+    hiddenLayerData d = layerData[currentHiddenLayer];
+    int outputNeurons = d.numHiddenOutputs;
+    if (sample >= (uint) numSamples)
+        return;
+    
+    //runs for all outputs & writes their deriv of loss (i.e., output activation gradients)
+    float currentLoss = 0.0;
+    
+    float weight = sampleTrainingWeights[sample];
+    //int puzzle = sample / 81;
+    //float mask = unsolvedMask[sample];
+    int cell = sample % 81;
+    
+    //loops through the 9 output neurons for a cell
+    for (int neuronOutput = 0; neuronOutput < outputNeurons; neuronOutput++)
+    {
+        int index = outputNeurons * sample + neuronOutput;
+        //approximation is scaled output via softmax instead of tanh
+        float loss = 0.0;
+        float correct = 0.0;
+        float approximation = determineSimplifiedSoftMax(neuronOutput, d.startingActivationIndex, sample, outputNeurons, loss, correct);
+
+        //instead of tanh the activation was soft max
+        //derivatives of soft max * dLoss => approx - correct
+        writeDeltas[index] = /*mask */(approximation - correct) * weight;
+        currentLoss += loss;
+    }
+
+    //turn sum into an average and record it
+    sampleLosses[sample] = /*mask */ currentLoss * weight;
+}
+
+RWStructuredBuffer<float> averageLoss;
+groupshared float batchLossScratch[THREAD_COUNT];
+
+#pragma kernel costSampleReduction
+
+//only dispatch one group
+//each thread calculates all samples corresponding to it
+[numthreads(THREAD_COUNT, 1, 1)]
+void costSampleReduction(uint threadID : SV_GroupIndex)
+{
+    //same parallel reduction idea but with samples instead of outputs now
+    float localLoss = 0.0;
+    
+    //this will loop through all samples and add the output at threadID
+    for (int sample = threadID; sample < numSamples; sample += THREAD_COUNT)
+    {
+        localLoss += sampleLosses[sample];
+    }
+    
+    batchLossScratch[threadID] = localLoss;
+    
+    //parellel reduction
+    GroupMemoryBarrierWithGroupSync();
+    
+    for (uint stride = THREAD_COUNT / 2; stride > 0; stride /= 2)
+    {
+        if (threadID < stride)
+        {
+            //add the two leaves
+            batchLossScratch[threadID] += batchLossScratch[threadID + stride];
+        }
+
+        //ensure lossScratch is synchronized
+        GroupMemoryBarrierWithGroupSync();
+    }
+    
+    //finally, write loss
+    if (threadID == 0)
+    {
+        //turn sum into an average and record it
+        averageLoss[0] = batchLossScratch[0] / numPuzzles;
+    }
+    
+    
+}
+
+/*
+Recorded data by now:
+
+-Activations store the data for all training samples in the batch
+-Weights and biases still statically exist
+-Buffer of loss values per output per sample
+
+all the information necessary for backpropagation is ready.
+*/
+
+//this gets ping ponged with currentActivationDeltas
+StructuredBuffer<float> readDeltas;
+
+float getActivationDelta(int neuronJ, int layerLnumNeurons, int sample)
+{
+    return readDeltas[sample * layerLnumNeurons + neuronJ];
+}
+
+void setActivationDelta(int neuronK, int layerLm1NumNeurons, int sample, float delta)
+{
+    writeDeltas[sample * layerLm1NumNeurons + neuronK] = delta;
+
+}
+
+#pragma kernel backPropagateDelta
+
+
+//each thread is one neuron from layer K in one sample
+//start at layer Output - 1
+//this kernel should be ignored on hiddenLayer 0; nowhere to propagate to
+[numthreads(8, 8, 1)]
+void backPropagateDelta(uint3 id : SV_DispatchThreadID)
+{
+    int neuronK = (int) id.x;
+    int sample = (int) id.y;
+    
+    if (currentHiddenLayer <= 0)
+        return;
+    
+    hiddenLayerData d = layerData[currentHiddenLayer];
+    int neuronsK = d.numHiddenInputs;
+    int neuronsJ = d.numHiddenOutputs;
+    
+    if (neuronK >= neuronsK || sample >= numSamples)
+        return;
+    
+    float activationDelta = 0.0;
+    
+    //dL/da = dz/da(L-1) * daL/dz * dL/da => sum(weightjk * deltaj)
+    for (int neuronJ = 0; neuronJ < neuronsJ; neuronJ++)
+    {
+        float Wjk = getWeight(neuronK, neuronJ, d.startingWeightIndex, neuronsJ);
+        float deltaj = getActivationDelta(neuronJ, neuronsJ, sample);
+        
+        activationDelta += Wjk * deltaj;
+    }
+    
+    int inputStartingIndex = currentHiddenLayer == 0 ? 0 : layerData[currentHiddenLayer - 1].startingActivationIndex;
+    
+    float activation = getActivation(inputStartingIndex, sample, neuronK);
+    
+    //deriv of tanh
+    float sigmaPrime = 2.0 * activation * (1.0 - activation);
+    activationDelta *= sigmaPrime;
+    
+    setActivationDelta(neuronK, neuronsK, sample, activationDelta);
+}
+
+RWStructuredBuffer<float> newWeights;
+RWStructuredBuffer<float> newBiases;
+float learningRate;
+
+#pragma kernel backPropagateWeightsAndBiases
+
+//each thread corresponds to one weight
+//i.e. one unique neuronJ and neuronK
+[numthreads(8, 8, 1)]
+void backPropagateWeightsAndBiases(uint3 id : SV_DispatchThreadID)
+{
+    int neuronK = (int) id.x;
+    int neuronJ = (int) id.y;
+    
+    hiddenLayerData d = layerData[currentHiddenLayer];
+    int neuronsK = d.numHiddenInputs;
+    int neuronsJ = d.numHiddenOutputs;
+    
+    int inputStartingIndex = currentHiddenLayer == 0 ? 0 : layerData[currentHiddenLayer - 1].startingActivationIndex;
+    
+    if (neuronK >= neuronsK || neuronJ >= neuronsJ)
+        return;
+   
+    float gradient = 0.0;
+    float biasGradient = 0.0;
+    for (int currentSample = 0; currentSample < numSamples; currentSample++)
+    {
+        float delta = getActivationDelta(neuronJ, neuronsJ, currentSample);
+        
+        if(neuronK == 0) biasGradient += delta;
+        
+        //dL/dw = dz/dw * daL/dz * dL/da => activationK * deltaj
+        float activationK = getActivation(inputStartingIndex, currentSample, neuronK);
+        gradient += delta * activationK;
+    }
+    
+    if(neuronK == 0)
+    {
+        int idx = neuronJ + d.startingBiasIndex;
+        float currentBias = biases[idx];
+        
+        //dL/db = dz/db * daL/dz * dL/da => 1 * deltaj => deltaj
+        newBiases[idx] = currentBias - learningRate * (biasGradient / numPuzzles);
+    }
+    
+    int idx = neuronJ + neuronK * neuronsJ + d.startingWeightIndex;
+    float currentWeight = weights[idx];
+    newWeights[idx] = currentWeight - learningRate * (gradient / numPuzzles);
+}
