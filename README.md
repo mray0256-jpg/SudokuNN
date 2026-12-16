@@ -1,9 +1,6 @@
 # Sudoku Neural Network
 
-An intro neural net project with the goal of learning NN techniques such as backpropagation, batching, and cross-entropy, as well as GPGPU practices.
-
-**C# · HLSL · Unity · Compute Shaders**
-
+A GPU-accelerated Sudoku neural network built from scratch using Unity and HLSL compute shaders. I implemented the training pipeline, backpropagation, and inference to explore both machine learning and general-purpose GPU programming.
 
 <p align="center">
     <img src="Visuals/NN.gif" alt="NN Evaluation" width="800">
@@ -71,7 +68,7 @@ Because puzzles contain different numbers of unsolved cells, I weight each sampl
 ## GPU Implementation
 
 Writing the neural network from scratch was partly an excuse to experiment with advanced compute shaders. It wound up being my favorite part of the project.
-The entire training pipeline is implemented using six compute kernels:
+The entire training and inferencing pipeline is implemented using six compute kernels:
 
 |Kernel |Responsibility|
 |----------|-------------------------|
@@ -82,7 +79,9 @@ The entire training pipeline is implemented using six compute kernels:
 |backPropagateDelta|	Propagation of gradients through hidden layers|
 |backPropagateWeightsAndBiases|	Gradient accumulation and parameter updates|
 
-- [Neural Network Implementation](Assets/Scripts/NeuralNetwork/SudokuNN.cs)
+- [GPU Implementation — HLSL](Assets/Scripts/NeuralNetwork/NN.compute)
+- [CPU Implementation — C#](Assets/Scripts/NeuralNetwork/SudokuNN.cs)
+- [NN Configuration](Assets/Scripts/NeuralNetwork/SavedNN.cs)
 
 ### Dynamic Network Architecture
 
@@ -220,11 +219,9 @@ float activate(float x)
 Each variant implements both the activation function and its corresponding derivative. All five derivatives can be calculated using the stored activation, avoiding an additional buffer for pre-activation values.
 Hidden layers use Xavier or He initialization depending on the selected activation function.
 
-- [Network Serialization](Assets/Scripts/NeuralNetwork/SavedNN.cs)
-
 ## Experiments
 
-Here were the results I got for each of the available functions, all trained with the same 10000 batches at 10 samples per batch and accuracy under 3 different learning rates:
+Here were the results I got for each of the available functions, all trained with the same 10000 batches at 10 puzzles per batch and accuracy under 3 different learning rates:
 
 | Function | 0.1 | 0.01 | 0.005 | Puzzles/Sec |
 |--------|----|----|----|--------|
