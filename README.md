@@ -12,33 +12,43 @@ An intro neural net project with the goal of learning NN techniques such as back
 
 ## Overview
 
-I chose Sudoku because I've seen chess bots and hand-drawn number identifying neural nets and thought sudoku would be something unique and interesting. It turned out to have a lot more depth than I expected in both delivering information to the network and getting the network to understand the information presented.
+I'd seen plenty of chess bots and handwritten digit classifiers, but I hadn't seen many people attempt Sudoku with a neural network. I figured it would be an interesting way to learn the mathematics behind neural networks while experimenting with general-purpose GPU programming.
 
-The Unity project allows for a user to complete a Sudoku puzzle or a neural net. The project contains a few pre-trained networks as Unity Scriptable Objects. I tried to make it easy for a user to create their own networks and see if they can get a better accuracy score than mine. There are also multiple different puzzle catalogues available for testing with different amounts of puzzles and difficulties. A user can create their own data set from Tools -> Bake Puzzleset which will allow specific parameters. 
+Sudoku turned out to be considerably more interesting than I anticipated. Much of the challenge came from deciding what information to give the network in the first place.
 
-To test or train a neural net, simply hook a NN scriptable object up to the SudokuNeuralNet game object's Neural Net field. On the board game object, you can specify which catalogue to use. Then, press the train button, and once a net is trained you can evaluate it. Users can also specify evaluation display time in the SudokuNeuralNet game object, as well as whether to continuously test and chart result or only test when the user says to do so. 
+The project supports:
+- GPU-accelerated training, inference, and backpropagation.
+- Configurable hidden layers, activation functions, learning rates, and batch sizes through Unity ScriptableObjects.
+- Real-time visualization of network predictions, training loss, and accuracy.
+- Custom puzzle catalogues and dataset baking through Unity editor tools.
 
 ## Results
 
-| Metric | Result | Description |
-|--------|--------|-------------|
-| Cell prediction accuracy (Any puzzle) | 87% | Used 'DefaultNN' Configuration and 350k puzzle set. |
-| Cell prediction accuracy (Easy puzzles) | 95% | Used 'EasyNN' Configuration and Easy200k puzzle set. |
-| Puzzle throughput | ~2,500 puzzles/s | This was achieved with 10 puzzles per batch. |
-| Training dataset | [Kaggle Dataset](https://www.kaggle.com/datasets/radcliffe/3-million-sudoku-puzzles-with-ratings) | Kaggle's online dataset. License is CC0: Public domain. |
-| Hardware | NVidia GeForce RTX 4060, Lenovo Legion i9 laptop. | I only tested in the Unity editor itself. |
+| Metric | Result |
+|--------|--------|
+| Cell prediction accuracy (Mixed difficulty) | 90% |
+| Cell prediction accuracy (Easy puzzles) | 95% |
+| Puzzle throughput | ~5200 puzzles/s |
+| Training dataset | [Kaggle Dataset](https://www.kaggle.com/datasets/radcliffe/3-million-sudoku-puzzles-with-ratings) |
 
-Note: the accuracy results are per cell, not per puzzle. Interestingly, the per-puzzle success rate goes up drastically as the number of extra initial positions is increased. While that may seem obvious, the easy puzzle set guarantees basic elimination techniques; meaning, on easy puzzles even without any extra revealed cells the neural net should have all the information necessary to solve more cells. It fails due to overconfidence on incorrect cells; evaluation simply chooses the cell with the highest confidence.
+Tested in the Unity Editor on a Lenovo Legion laptop with an Intel Core i9 and NVIDIA GeForce RTX 4060 Laptop GPU.
+
+Accuracy measures the percentage of correct moves attempted by the network. During evaluation, the network selects its most confident prediction, updates the board, and repeats until it completes the puzzle or makes a mistake.
+Training throughput measures puzzles processed during training, including CPU data preparation and GPU computation.
 
 ## Implementation
 
 ### Neural Network Evolution
 
-Consider for a moment how you might represent a sudoku puzzle for a basic neural net. First, do we represent the whole board in one net, or each cell as a net? I actually tried both, and found representing a whole board to fail catastrophically. To represent the board, I used 9 inputs per cell, representing each possible number discretely, multiplied by 81 cells, to yield 729 input fields. All were either 1 or 0. The output was also 729, but would be a confidence between 0-1. The sum of the local 9 outputs, the same cell, would be 1. So, the neural net would choose a best number of the nine possible.
+Consider how you might represent a Sudoku puzzle for a basic feedforward neural network. Do you evaluate the entire board simultaneously, or evaluate each cell individually?
+I tried both. The first failed rather spectacularly.
+My original implementation represented each cell using nine binary inputs, one for each possible digit. Across 81 cells, this resulted in 729 inputs and 729 outputs, with softmax applied independently to each group of nine output neurons.
 
-To actually result in something actionable, I could either: accept the cell with the highest single-number confidence, or apply all highest confidences simultaneously. Interestingly, both resulted in the same issue: completely random numbers. The scaled logits would assign the 9 possibilities a probability of 1/9 because that resulted in the lowest loss they could figure out. In other words, they got stuck at a local min or perhaps an 729-dimensional saddle point.
+I experimented with accepting every prediction simultaneously and accepting only the most confident prediction before reevaluating the board.
+Both approaches produced essentially the same result. The network settled around a uniform probability distribution of 1/9 for each digit. It had become remarkably good at guessing.
 
-After this, I modified the network to work per cell. Instead of giving each cell the whole board, I gave them the most relevant cells.
+### Reducing the Input Space
+My next approach was to evaluate each unsolved cell independently, supplying only the cells that directly constrain it.
 
 <p align="center">
   <img src="Visuals/RelevantCells.png" alt="Relevant Cells" width="650">
@@ -46,14 +56,50 @@ After this, I modified the network to work per cell. Instead of giving each cell
   <em>Directly relevant cells.</em>
 </p>
 
-Now, there were 20 cell inputs times nine possible numbers, so 180 inputs per cell. The output became nine probabilities now. I used the same criteria to select a winner: highest single-number confidence. This worked much better, and wound up being my final solution. It performed worse than I'd hoped, but >85% meant it was certainly learning. 
+Each cell shares a row, column, or box with 20 unique peers. Encoding each peer using nine binary values reduced the input space to 180 neurons and the output space to nine. My default network uses the following architecture:
 
-### Neural Network Integration
+180 Inputs       One-hot encoded neighboring cells
+    ↓
+100 Neurons      Hidden layer
+    ↓
+100 Neurons      Hidden layer
+    ↓
+  9 Outputs      Digit logits
+    ↓
+ Softmax         Probability distribution
 
-While I learned a lot about neural networks, this project significantly grew my GPGPU skills. I wanted to write my own training compute shader, and allowed arbitrary layers, inputs, and outputs; as well as user-specified evaluation methods.
-In the end, I found the most difficult part of coding the NN on the GPU to be allowing for dynamic inputs, outputs, and hidden layer sizes. I achieved this by packing a StructuredBuffer called layerData with hiddenLayerData structs,
+This configuration contains 29,109 trainable parameters. Each unsolved cell becomes an independent training sample, allowing hundreds of cells from multiple puzzles to be evaluated in parallel. 
+This worked considerably better and became the basis of my final implementation.
 
-### Dynamic GPU Programming
+### Curriculum Learning
+
+Training exclusively on incomplete Sudoku puzzles proved difficult, particularly during early training.
+I experimented with progressively revealing fewer cells from the completed puzzle as training progressed. Early batches contain mostly solved puzzles, allowing the network to learn basic relationships before encountering increasingly ambiguous inputs.
+
+Once the curriculum reaches a configurable threshold, training continues using the original puzzles.
+Because puzzles contain different numbers of unsolved cells, I weight each sample by the reciprocal of its puzzle's unsolved cell count. This gives each puzzle equal influence over the resulting batch gradient.
+
+## GPU Implementation
+
+Writing the neural network from scratch was partly an excuse to get more comfortable with compute shaders. It wound up being my favorite part of the project.
+The entire training pipeline is implemented using six compute kernels:
+
+|Kernel |Responsibility|
+|----------|-------------------------|
+|evaluateLayer|	Forward propagation during inference|
+|evaluateTrainingLayer|	Forward propagation with activation storage|
+|evaluateCost|	Softmax, cross-entropy, and output gradients|
+|costSampleReduction	|Parallel reduction of batch loss|
+|backPropagateDelta|	Propagation of gradients through hidden layers|
+|backPropagateWeightsAndBiases|	Gradient accumulation and parameter updates|
+
+- [Neural Network Implementation](Assets/Scripts/NeuralNetwork/SudokuNN.cs)
+
+### Dynamic Network Architecture
+
+One of the more interesting challenges was supporting arbitrary hidden layer counts and widths without writing a separate shader for every network configuration.
+I packed weights, biases, and activations into contiguous GPU buffers. Each layer stores its dimensions and offsets into these buffers.
+
 ```hlsl
 //startingActivationIndex is the sum of the user inputs and all preceding layer neuron counts
 //startingWeightIndex is a sum of all previous inputs * outputs
@@ -69,7 +115,9 @@ struct hiddenLayerData
 StructuredBuffer<hiddenLayerData> layerData;
 ```
 
-I could now abstract parsing with nice functions: 
+This allows a single kernel to evaluate any fully connected layer using dynamically supplied indexing information.
+For example, weights are stored in input-major order:
+
 ```hlsl
 
 //helpers
@@ -85,106 +133,78 @@ float getBias(int outputNum, int startingIndex)
     return biases[idx];
 }
 ```
-The tradeoff was making the CPU side more complex. Thankfully, after building these I only needed to bookkeep the indices when assembling the layerData buffer once.
+Adjacent output neurons access consecutive weights for a given input. The CPU calculates layer offsets once during initialization, leaving the GPU to handle the actual computation.
+During inference, two buffers alternate between layer inputs and outputs. Training requires retaining intermediate activations for backpropagation, so each sample instead receives a contiguous region containing all of its activations.
 
-Next, for training, after a layer is evaluated we want to determine cost. Evaluation is simple and independent; perfect for multithreading. Cost requires all of the independent threads to interact. This is where GPU coding requires some creativity.
+### Softmax and Cross-Entropy
+
+Each training sample produces nine raw logits representing the possible digits.
+I initially calculated softmax independently for each output neuron. This meant recalculating the same maximum logit and exponential sum nine times per cell.
+Since Sudoku conveniently limits the output space to nine digits, I could instead assign one thread to each cell and calculate the shared terms once.
 
 ```hlsl
-#pragma kernel evaluateCost
+float sumExp = 0.0;
 
-//each thread handles a sample/cell
-[numthreads(64, 1, 1)]
-void evaluateCost(uint3 id : SV_DispatchThreadID)
+[unroll]
+for (int i = 0; i < 9; i++)
 {
-    uint sample = id.x;
-    hiddenLayerData d = layerData[currentHiddenLayer];
-    int outputNeurons = d.numHiddenOutputs;
-    if (sample >= (uint) numSamples)
-        return;
-    
-    //runs for all outputs & writes their deriv of loss (i.e., output activation gradients)
-    float currentLoss = 0.0;
-    
-    float weight = sampleTrainingWeights[sample];
-    int cell = sample % 81;
-    
-    //loops through the 9 output neurons for a cell
-    for (int neuronOutput = 0; neuronOutput < outputNeurons; neuronOutput++)
-    {
-        int index = outputNeurons * sample + neuronOutput;
-        //approximation is scaled output via softmax instead of tanh
-        float loss = 0.0;
-        float correct = 0.0;
-
-        //determineSimplifiedSoftmax returns the confidence of the current output, using a mask to filter out the others.
-        //the correct variable is the mask, set to either 0 or 1
-        float approximation = determineSimplifiedSoftMax(neuronOutput, d.startingActivationIndex, sample, outputNeurons, loss, correct);
-
-        //instead of tanh the activation was soft max
-        //derivatives of soft max * dLoss => approx - correct
-        writeDeltas[index] = (approximation - correct) * weight;
-        currentLoss += loss;
-    }
-
-    //turn sum into an average and record it
-    sampleLosses[sample] = currentLoss * weight;
+    logits[i] = exp(logits[i] - maxLogit);
+    sumExp += logits[i];
 }
 ```
 
-The next challenge was loss readback. I wanted the user to be able to read average loss after an arbitrary number of batches, and I wanted it to be efficient on the GPU. To do this, I wound up utilizing groupshared memory and syncing techniques I'd learned from FFT Butterfly algorithms. 
-The idea was to continually sum ever other loss like a reverse binary tree until the result had one value. Groupshared memory allowed each added sum to be written into an array readable by other threads. GroupMemoryBarrierWithGroupSync() prevented race conditions where a thread read a sum before it was written.
+Subtracting the maximum logit keeps the exponential calculation numerically stable.
+Combining softmax with categorical cross-entropy also simplifies the output gradient considerably:
 
 ```hlsl
+float probability = logits[i] * invSum;
 
-RWStructuredBuffer<float> averageLoss;
+writeDeltas[index] =
+    (probability - correctAnswers[index]) * weight;
+```
+
+The revised implementation reduces the number of explicit exponential evaluations from 90 to nine per sample.
+
+### Parallel Loss Reduction
+I wanted to display average training loss at configurable intervals without transferring every sample's loss back to the CPU.
+
+This wound up being a good opportunity to apply some synchronization techniques I'd encountered while learning about FFT butterfly algorithms.
+A single thread group first accumulates partial sums across the batch. These are then stored in group-shared memory and combined through a tree reduction.
+
+```hlsl
 groupshared float batchLossScratch[THREAD_COUNT];
 
-#pragma kernel costSampleReduction
+//Later inside loss kernel:
 
-//only dispatch one group
-//each thread calculates all samples corresponding to it
-[numthreads(THREAD_COUNT, 1, 1)]
-void costSampleReduction(uint threadID : SV_GroupIndex)
+batchLossScratch[threadID] = localLoss;
+
+GroupMemoryBarrierWithGroupSync();
+
+for (uint stride = THREAD_COUNT / 2; stride > 0; stride /= 2)
 {
-    //same parallel reduction idea but with samples instead of outputs now
-    float localLoss = 0.0;
-    
-    //this will loop through all samples and add the output at threadID
-    for (int sample = threadID; sample < numSamples; sample += THREAD_COUNT)
+    if (threadID < stride)
     {
-        localLoss += sampleLosses[sample];
+        batchLossScratch[threadID] +=
+            batchLossScratch[threadID + stride];
     }
-    
-    batchLossScratch[threadID] = localLoss;
-    
-    //parellel reduction
-    GroupMemoryBarrierWithGroupSync();
-    
-    for (uint stride = THREAD_COUNT / 2; stride > 0; stride /= 2)
-    {
-        if (threadID < stride)
-        {
-            //add the two leaves
-            batchLossScratch[threadID] += batchLossScratch[threadID + stride];
-        }
 
-        //ensure lossScratch is synchronized
-        GroupMemoryBarrierWithGroupSync();
-    }
-    
-    //finally, write loss
-    if (threadID == 0)
-    {
-        //turn sum into an average and record it
-        averageLoss[0] = batchLossScratch[0] / numPuzzles;
-    }
+    GroupMemoryBarrierWithGroupSync();
 }
 ```
+Each iteration halves the number of active additions. Synchronization barriers ensure that every thread has finished writing its partial sum before the next iteration begins.
 
-Finally, for the actual backpropagation, the only interesting coding application is the use of ping-ponging buffers, which is very common in compute shaders. The idea is that an algorithm has a dedicated read and write buffer, because if they are the same buffer the program will run into race conditions where one element may have been modified before another thread attempts to read its value.
- 
-For other dynamic user ability, I decided to also add separate activation functions. To do this, I added multicompiling. 
+With 256 threads, the reduction takes eight stages. The resulting average is retrieved using asynchronous GPU readback, transferring a single float to the CPU.
 
+### Backpropagation
+Backpropagation is split into two kernels. One propagates activation gradients through the network, while the other accumulates gradients across the batch and updates individual weights and biases using stochastic gradient descent.
+
+I use ping-pong buffers for both parameter updates and intermediate gradients. This preserves the previous parameter values throughout backpropagation and prevents threads from reading partially updated data.
+
+Weights and biases remain GPU-resident throughout training and are retrieved asynchronously when training finishes.
+
+### Activation Functions
+I wanted users to be able to experiment with different activation functions directly through the Unity Inspector.
+I implemented five activation functions using local shader variants.
 ```hlsl
 #pragma multi_compile_local _ ACT_SIGMOID ACT_TANH ACT_RELU ACT_LEAKY_RELU
 
@@ -208,6 +228,13 @@ float activate(float x)
 }
 ```
 
+Each variant implements both the activation function and its corresponding derivative. All five derivatives can be calculated using the stored activation, avoiding an additional buffer for pre-activation values.
+Hidden layers use Xavier or He initialization depending on the selected activation function.
+
+- [Network Serialization](Assets/Scripts/NeuralNetwork/SavedNN.cs)
+
+## Experiments
+
 Here were the results I got for each of the available functions, all trained with the same 10000 batches at 10 samples per batch and accuracy under 3 different learning rates:
 
 | Function | 0.1 | 0.01 | 0.005 | Puzzles/Sec |
@@ -218,49 +245,54 @@ Here were the results I got for each of the available functions, all trained wit
 | ReLU | 90% | 90% | 25% | 5252.0 |
 | Leaky ReLU | 90% | 89.5% | 24% | 5291.1 |
 
-Note: Around 11% is when a NN equally guesses every number at 1/9 probability. 
+Uniform random guessing produces an expected accuracy of approximately 11.1%.
 
-- [Neural Network Implementation](Assets/Scripts/NeuralNetwork/SudokuNN.cs)
-- [Network Serialization](Assets/Scripts/NeuralNetwork/SavedNN.cs)
+I was surprised by how sensitive some of these functions were to the learning rate. Ordinary Tanh performed relatively consistently across all three configurations, while Sigmoid and Scaled Tanh struggled considerably at lower learning rates.
+What frustrated me more, however, was how consistently the successful configurations plateaued around 90%.
 
-### Neural Network
+### Why 90%?
+After experimenting with learning rates, layer sizes, and activation functions, I started questioning whether the network actually had enough information to solve the remaining cells.
 
+A separate CPU evaluation of the trained ReLU network across 1,000 unseen puzzles produced some interesting results.
+| Metric	| Result|
+|--------------------|--------|
+|Correct attempted moves|	8,041|
+|Incorrect attempted moves	|949|
+|Incorrect moves violating Sudoku constraints|	0|
+|Incorrect moves with a naked single available|	0|
+|Incorrect moves with a hidden single available	|949|
+|Completely solved puzzles	|51|
 
+The network had become surprisingly effective at basic elimination.
 
-### GPU Parallelization
+A naked single occurs when only one digit can legally occupy a cell. The network has all the information necessary to identify this from its 20 neighboring cells.
+A hidden single occurs when a digit has only one possible location within a row, column, or box, even though that location has multiple legal candidates.
 
-[Explain how you mapped the neural network operations onto the GPU,
-how data is organized and transferred, and which operations benefit
-from parallel execution.]
-
-[Discuss any interesting optimization decisions or bottlenecks.]
-
-- [Compute Shaders](Assets/Scripts/NeuralNetwork/NN.compute)
-
-### Dataset Processing
-
-- [Dataset Baker](Assets/Editor/SudokuBaker.cs)
-- [Puzzle Catalogue](Assets/GameData/SudokuCatalogue.cs)
-
-### Board Rendering
-
-Although not particularly complicated, I am proud of the board renderer. It's fully made in a fragment shader with user ability to modify cell size, colors, and blocking. 
-More interestingly, I used multi-compiling here as well to allow a StructuredBuffer of board data (e.g., correct tiles and when they were processed). 
-On the CPU side, a StructuredBuffer of flags and when they were last trigged is updated whenever a cell is updated, and the GPU uses this to color tiles.
-
-## Challenges and Limitations
-
-The main limitation of the current state is that each cell only evaluates the *most* relevant cells, not *all* relevant cells. Here's an example of an advanced technique:
+Recognizing a hidden single can require information about the constraints affecting neighboring cells. Some of those constraints lie entirely outside the network's input space.
+More advanced techniques make this limitation even clearer.
 
 <p align="center">
-  <img src="Visuals/wWingExample.png" alt="W-Wing Example" width="650">
-  <br>
-  <em>This shows a W-Wing, an advanced technique that abuses indirectly related cell behaviour. [W-Wing](https://sudoku.coach/en/learn/w-wing)</em>
+    <img src="Visuals/wWingExample.png" alt="Sudoku W-Wing example" width="600">
+    <br>
+    <em>
+        A <a href="https://sudoku.coach/en/learn/w-wing">W-Wing</a>
+        demonstrates how indirectly related cells can constrain one another.
+    </em>
 </p>
 
+Ironically, the decision that made the network start learning in the first place also limited what it could eventually learn.
 
-In the current state of the project, it would be impossible for the neural network to learn this. After calling my implementation good enough, I researched other methods. 
-The best method seems to be representing the inputs as a graph. I don't know enough about Neural Networks to know how to do this, but it seems incredibly powerful. I may experiment with it one day in the future.
+If I revisit this project, I'd be interested in experimenting with graph-based neural networks. Representing cells as nodes and exchanging information between neighboring cells would allow constraints to propagate beyond each cell's immediate neighborhood.
+One particularly interesting example is Recurrent Relational Networks, which applies this approach to Sudoku.
+
+### Board Rendering
+Although considerably simpler than the neural network, I'm quite fond of the board renderer.
+
+The grid, alternating tile colors, borders, selection highlighting, and animated feedback are generated procedurally in a fragment shader.
+The CPU maintains a structured buffer containing an eight-byte record for each cell, consisting of a bitmask of its current flags and a timestamp. The fragment shader uses these values to determine cell appearance and animate transitions.
+
+- [Board Shader](Assets/Scripts/Board/BoardShader.shader) 
+- [Board Renderer](Assets/Scripts/Board/BoardRenderer.cs)
 
 ## Running the Project
 
@@ -269,9 +301,31 @@ The best method seems to be representing the inputs as a graph. I don't know eno
 3. Open `Assets/Scenes/SudokuScene.unity`.
 4. Enter Play Mode.
 
-[Explain the controls and how to run or train the network.]
+### Evaluating a network
+Press Evaluate Network to watch the included pretrained network attempt puzzles. Press the button again to stop evaluation.
 
+The SudokuNeuralNetTest GameObject exposes evaluation speed, starting puzzle ID, and training visualization settings.
+
+### Training your own network
+
+1. Duplicate the included DefaultNN ScriptableObject.
+2. Configure hidden layer widths, activation function, learning rate, and batch settings.
+3. Assign the new asset to the Neural Net field on SudokuNeuralNetTest.
+4. Enter Play Mode and press Train Network.
+   
+Training initializes new parameters and saves the resulting weights and biases to the assigned ScriptableObject.
+Keep the input size at 180 and the final output layer at nine when using the existing Sudoku encoding.
+Feel free to try beating my accuracy.
+Creating a puzzle catalogue
+The editor tool under Tools → Bake Puzzleset generates a serialized puzzle catalogue from the included CSV dataset. Users can specify the catalogue size and filter for easy puzzles.
+
+Assign the resulting catalogue to the SudokuBoard GameObject.
+
+- [Dataset Baker](Assets/Editor/SudokuBaker.cs) 
+- [Puzzle Catalogue](Assets/GameData/SudokuCatalogue.cs)
+  
 ## References
-
-- [Dataset source]
-- [Learning resources or algorithms that influenced the implementation]
+- [3 Million Sudoku Puzzles with Ratings — Kaggle](https://www.kaggle.com/datasets/radcliffe/3-million-sudoku-puzzles-with-ratings)
+- [Recurrent Relational Networks — Palm et al., NeurIPS 2018](https://papers.nips.cc/paper_files/paper/2018/hash/b9f94c77652c9a76fc8a442748cd54bd-Abstract.html)
+- [W-Wing — Sudoku Coach](https://sudoku.coach/en/learn/w-wing)
+- [3Blue1Brown](https://www.youtube.com/watch?v=aircAruvnKk&list=PLZHQObOWTQDNU6R1_67000Dx_ZCJB-3pi)
