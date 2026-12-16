@@ -70,7 +70,7 @@ Because puzzles contain different numbers of unsolved cells, I weight each sampl
 
 ## GPU Implementation
 
-Writing the neural network from scratch was partly an excuse to get more comfortable with compute shaders. It wound up being my favorite part of the project.
+Writing the neural network from scratch was partly an excuse to experiment with advanced compute shaders. It wound up being my favorite part of the project.
 The entire training pipeline is implemented using six compute kernels:
 
 |Kernel |Responsibility|
