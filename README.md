@@ -186,7 +186,26 @@ Finally, for the actual backpropagation, the only interesting coding application
 For other dynamic user ability, I decided to also add separate activation functions. To do this, I added multicompiling. 
 
 ```hlsl
-#pragma multi_compile _ACTIVATION_TANH _ACTIVATION_ <<<<<<<<<<
+#pragma multi_compile_local _ ACT_SIGMOID ACT_TANH ACT_RELU ACT_LEAKY_RELU
+
+float activate(float x)
+{
+#if defined(ACT_SIGMOID)
+    return 1.0 / (1.0 + exp(-x));
+
+#elif defined(ACT_TANH)
+    return tanh(x);
+
+#elif defined(ACT_RELU)
+    return max(0.0, x);
+
+#elif defined(ACT_LEAKY_RELU)
+    return max(0.01 * x, x);
+
+#else
+    return tanh(x) * 0.5 + 0.5;
+#endif
+}
 ```
 
 Here were the results I got for each of the available functions, all trained with the same 10000 batches at 10 samples per batch and accuracy under 3 different learning rates:
