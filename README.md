@@ -239,7 +239,7 @@ What frustrated me more, however, was how consistently the successful configurat
 ### Why 90%?
 After experimenting with learning rates, layer sizes, and activation functions, I started questioning whether the network actually had enough information to solve the remaining cells.
 
-A separate evaluation of the trained ReLU network across 1,000 unseen puzzles produced some interesting results.
+An evaluation of the trained ReLU network across 1,000 unseen puzzles produced some interesting results.
 | Metric	| Result|
 |--------------------|--------|
 |Correct attempted moves|	8,041|
