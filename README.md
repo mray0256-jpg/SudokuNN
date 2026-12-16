@@ -53,7 +53,7 @@ While I learned a lot about neural networks, this project significantly grew my 
 In the end, I found the most difficult part of coding the NN on the GPU to be allowing for dynamic inputs, outputs, and hidden layer sizes. I achieved this by packing a StructuredBuffer called layerData with hiddenLayerData structs,
 
 ## Dynamic GPU Memory
-'''hlsl
+```hlsl
 //startingActivationIndex is the sum of the user inputs and all preceding layer neuron counts
 //startingWeightIndex is a sum of all previous inputs * outputs
 struct hiddenLayerData
@@ -66,10 +66,10 @@ struct hiddenLayerData
     int numHiddenOutputs;
 };
 StructuredBuffer<hiddenLayerData> layerData;
-'''
+```
 
 I could now abstract parsing with nice functions: 
-'''hlsl
+```hlsl
 
 //helpers
 float getWeight(int inputNum, int outputNum, int startingIndex, int numHiddenOutputs)
@@ -83,11 +83,11 @@ float getBias(int outputNum, int startingIndex)
     int idx = outputNum + startingIndex;
     return biases[idx];
 }
-'''
+```
 
 Next, for training, after a layer is evaluated we want to determine cost. Evaluation is simple and independent; perfect for multithreading. Cost requires all of the independent threads to interact. This is where GPU coding requires some creativity.
 
-'''hlsl
+```hlsl
 #pragma kernel evaluateCost
 
 //each thread handles a sample/cell
@@ -127,12 +127,12 @@ void evaluateCost(uint3 id : SV_DispatchThreadID)
     //turn sum into an average and record it
     sampleLosses[sample] = currentLoss * weight;
 }
-'''
+```
 
 The next challenge was loss readback. I wanted the user to be able to read average loss after an arbitrary number of batches, and I wanted it to be efficient on the GPU. To do this, I wound up utilizing groupshared memory and syncing techniques I'd learned from FFT Butterfly algorithms. 
 The idea was to continually sum ever other loss like a reverse binary tree until the result had one value. Groupshared memory allowed each added sum to be written into an array readable by other threads. GroupMemoryBarrierWithGroupSync() prevented race conditions where a thread read a sum before it was written.
 
-'''hlsl
+```hlsl
 
 RWStructuredBuffer<float> averageLoss;
 groupshared float batchLossScratch[THREAD_COUNT];
@@ -177,15 +177,15 @@ void costSampleReduction(uint threadID : SV_GroupIndex)
         averageLoss[0] = batchLossScratch[0] / numPuzzles;
     }
 }
-'''
+```
 
 Finally, for the actual backpropagation, the only interesting coding application is the use of ping-ponging buffers, which is very common in compute shaders. The idea is that an algorithm has a dedicated read and write buffer, because if they are the same buffer the program will run into race conditions where one element may have been modified before another thread attempts to read its value.
  
 For other dynamic user ability, I decided to also add separate activation functions. To do this, I added multicompiling.
 
-'''hlsl
+```hlsl
 #pragma multi_compile _ACTIVATION_TANH _ACTIVATION_ <<<<<<<<<<
-'''
+```
 
 ### Neural Network
 
