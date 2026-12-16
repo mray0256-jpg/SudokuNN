@@ -1,18 +1,16 @@
 # Sudoku Neural Network
 
-An intro neural net project with the goal of learning NN techniques such as backpropagation, batching, and cross-entropy, as well as general GPGPU practices.
-
-[One or two sentences describing the project, its purpose, and what 
-makes the implementation interesting.]
+An intro neural net project with the goal of learning NN techniques such as backpropagation, batching, and cross-entropy, as well as GPGPU practices.
 
 **C# · HLSL · Unity · Compute Shaders**
 
-![Sudoku Neural Network Demo](Media/demo.gif)
+
+<p align="center">
+    <img src="Visuals/NN.gif" alt="NN Evaluation" width="800">
+    <br>
+</p>
 
 ## Overview
-
-[Briefly explain why you built this, what you wanted to learn, and
-what functionality the application provides.]
 
 I chose Sudoku because I've seen chess bots and hand-drawn number identifying neural nets and thought sudoku would be something unique and interesting. It turned out to have a lot more depth than I expected in both delivering information to the network and getting the network to understand the information presented.
 
@@ -34,7 +32,6 @@ Note: the accuracy results are per cell, not per puzzle. Interestingly, the per-
 
 ## Implementation
 
-
 ### Neural Network Evolution
 
 Consider for a moment how you might represent a sudoku puzzle for a basic neural net. First, do we represent the whole board in one net, or each cell as a net? I actually tried both, and found representing a whole board to fail catastrophically. To represent the board, I used 9 inputs per cell, representing each possible number discretely, multiplied by 81 cells, to yield 729 input fields. All were either 1 or 0. The output was also 729, but would be a confidence between 0-1. The sum of the local 9 outputs, the same cell, would be 1. So, the neural net would choose a best number of the nine possible.
@@ -43,7 +40,11 @@ To actually result in something actionable, I could either: accept the cell with
 
 After this, I modified the network to work per cell. Instead of giving each cell the whole board, I gave them the most relevant cells.
 
-PICTURE
+<p align="center">
+  <img src="Visuals/RevelantCells.png" alt="Relevant Cells" width="650">
+  <br>
+  <em>Directly relevant cells.</em>
+</p>
 
 Now, there were 20 cell inputs times nine possible numbers, so 180 inputs per cell. The output became nine probabilities now. I used the same criteria to select a winner: highest single-number confidence. This worked much better, and wound up being my final solution. It performed worse than I'd hoped, but >85% meant it was certainly learning. 
 
@@ -52,7 +53,7 @@ Now, there were 20 cell inputs times nine possible numbers, so 180 inputs per ce
 While I learned a lot about neural networks, this project significantly grew my GPGPU skills. I wanted to write my own training compute shader, and allowed arbitrary layers, inputs, and outputs; as well as user-specified evaluation methods.
 In the end, I found the most difficult part of coding the NN on the GPU to be allowing for dynamic inputs, outputs, and hidden layer sizes. I achieved this by packing a StructuredBuffer called layerData with hiddenLayerData structs,
 
-## Dynamic GPU Memory
+### Dynamic GPU Programming
 ```hlsl
 //startingActivationIndex is the sum of the user inputs and all preceding layer neuron counts
 //startingWeightIndex is a sum of all previous inputs * outputs
@@ -84,6 +85,7 @@ float getBias(int outputNum, int startingIndex)
     return biases[idx];
 }
 ```
+The tradeoff was making the CPU side more complex. Thankfully, after building these I only needed to bookkeep the indices when assembling the layerData buffer once.
 
 Next, for training, after a layer is evaluated we want to determine cost. Evaluation is simple and independent; perfect for multithreading. Cost requires all of the independent threads to interact. This is where GPU coding requires some creativity.
 
@@ -187,13 +189,12 @@ For other dynamic user ability, I decided to also add separate activation functi
 #pragma multi_compile _ACTIVATION_TANH _ACTIVATION_ <<<<<<<<<<
 ```
 
-### Neural Network
-
-[Describe the network architecture, input and output representation,
-activation functions, and training algorithm.]
-
 - [Neural Network Implementation](Assets/Scripts/NeuralNetwork/SudokuNN.cs)
 - [Network Serialization](Assets/Scripts/NeuralNetwork/SavedNN.cs)
+
+### Neural Network
+
+
 
 ### GPU Parallelization
 
@@ -207,20 +208,25 @@ from parallel execution.]
 
 ### Dataset Processing
 
-[Explain how puzzles are sourced, processed, stored, and supplied
-to the network.]
-
 - [Dataset Baker](Assets/Editor/SudokuBaker.cs)
 - [Puzzle Catalogue](Assets/GameData/SudokuCatalogue.cs)
 
+### Board Rendering
+
+Although not particularly complicated, I am proud of the board renderer. It's fully made in a fragment shader with user ability to modify cell size, colors, and blocking. 
+More interestingly, I used multi-compiling here as well to allow a StructuredBuffer of board data (e.g., correct tiles and when they were processed). 
+On the CPU side, a StructuredBuffer of flags and when they were last trigged is updated whenever a cell is updated, and the GPU uses this to color tiles.
+
 ## Challenges and Limitations
 
-[Pick one or two interesting technical challenges. Explain the
-problem, your approach, and what you would do differently today.]
+The main limitation of the current state is that each cell only evaluates the *most* relevant cells, not *all* relevant cells. Here's an example of an advanced technique:
 
-The main limitation of the current state is that each cell only evaluates the most relevant cells; however, that doesn't mean other cells *aren't* relevant. Here's an example of an advanced technique:
+<p align="center">
+  <img src="Visuals/wWingExample.png" alt="W-Wing Example" width="650">
+  <br>
+  <em>This shows a W-Wing, an advanced technique that abuses indirectly related cell behaviour. [W-Wing](https://sudoku.coach/en/learn/w-wing)</em>
+</p>
 
-PICTURE
 
 In the current state of the project, it would be impossible for the neural network to learn this. After calling my implementation good enough, I researched other methods. 
 The best method seems to be representing the inputs as a graph. I don't know enough about Neural Networks to know how to do this, but it seems incredibly powerful. I may experiment with it one day in the future.
