@@ -56,19 +56,8 @@ My next approach was to evaluate each unsolved cell independently, supplying onl
   <em>Directly relevant cells.</em>
 </p>
 
-Each cell shares a row, column, or box with 20 unique peers. Encoding each peer using nine binary values reduced the input space to 180 neurons and the output space to nine. My default network uses the following architecture:
-
-180 Inputs       One-hot encoded neighboring cells
-    ↓
-100 Neurons      Hidden layer
-    ↓
-100 Neurons      Hidden layer
-    ↓
-  9 Outputs      Digit logits
-    ↓
- Softmax         Probability distribution
-
-This configuration contains 29,109 trainable parameters. Each unsolved cell becomes an independent training sample, allowing hundreds of cells from multiple puzzles to be evaluated in parallel. 
+Each cell shares a row, column, or box with 20 unique peers. Encoding each peer using nine binary values reduced the input space to 180 neurons and the output space to nine.
+Each unsolved cell becomes an independent training sample, allowing hundreds of cells from multiple puzzles to be evaluated in parallel. 
 This worked considerably better and became the basis of my final implementation.
 
 ### Curriculum Learning
