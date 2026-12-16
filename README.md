@@ -183,11 +183,23 @@ void costSampleReduction(uint threadID : SV_GroupIndex)
 
 Finally, for the actual backpropagation, the only interesting coding application is the use of ping-ponging buffers, which is very common in compute shaders. The idea is that an algorithm has a dedicated read and write buffer, because if they are the same buffer the program will run into race conditions where one element may have been modified before another thread attempts to read its value.
  
-For other dynamic user ability, I decided to also add separate activation functions. To do this, I added multicompiling.
+For other dynamic user ability, I decided to also add separate activation functions. To do this, I added multicompiling. 
 
 ```hlsl
 #pragma multi_compile _ACTIVATION_TANH _ACTIVATION_ <<<<<<<<<<
 ```
+
+Here were the results I got for each of the available functions, all trained with the same 10000 batches at 10 samples per batch and accuracy under 3 different learning rates:
+
+| Function | 0.1 | 0.01 | 0.005 | Puzzles/Sec |
+|--------|--------|-------------|
+| Sigmoid | 90% | 17% | 13% | 5219.2 |
+| Scaled Tanh | 90% | 29% | 12% | 5282.6 |
+| Tanh | 90.5% | 87% | 79% | 5208.3 |
+| ReLU | 90% | 90% | 25% | 5252.0 |
+| Leaky ReLU | 90% | 89.5% | 24% | 5291.1 |
+
+Note: Around 11% is when a NN equally guesses every number at 1/9 probability. 
 
 - [Neural Network Implementation](Assets/Scripts/NeuralNetwork/SudokuNN.cs)
 - [Network Serialization](Assets/Scripts/NeuralNetwork/SavedNN.cs)
