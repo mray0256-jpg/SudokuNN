@@ -41,7 +41,7 @@ To actually result in something actionable, I could either: accept the cell with
 After this, I modified the network to work per cell. Instead of giving each cell the whole board, I gave them the most relevant cells.
 
 <p align="center">
-  <img src="Visuals/RevelantCells.png" alt="Relevant Cells" width="650">
+  <img src="Visuals/RelevantCells.png" alt="Relevant Cells" width="650">
   <br>
   <em>Directly relevant cells.</em>
 </p>
@@ -192,7 +192,7 @@ For other dynamic user ability, I decided to also add separate activation functi
 Here were the results I got for each of the available functions, all trained with the same 10000 batches at 10 samples per batch and accuracy under 3 different learning rates:
 
 | Function | 0.1 | 0.01 | 0.005 | Puzzles/Sec |
-|--------|--------|-------------|
+|--------|----|----|----|--------|
 | Sigmoid | 90% | 17% | 13% | 5219.2 |
 | Scaled Tanh | 90% | 29% | 12% | 5282.6 |
 | Tanh | 90.5% | 87% | 79% | 5208.3 |
