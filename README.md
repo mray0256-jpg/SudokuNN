@@ -239,7 +239,7 @@ What frustrated me more, however, was how consistently the successful configurat
 ### Why 90%?
 After experimenting with learning rates, layer sizes, and activation functions, I started questioning whether the network actually had enough information to solve the remaining cells.
 
-A separate CPU evaluation of the trained ReLU network across 1,000 unseen puzzles produced some interesting results.
+A separate evaluation of the trained ReLU network across 1,000 unseen puzzles produced some interesting results.
 | Metric	| Result|
 |--------------------|--------|
 |Correct attempted moves|	8,041|
@@ -249,7 +249,7 @@ A separate CPU evaluation of the trained ReLU network across 1,000 unseen puzzle
 |Incorrect moves with a hidden single available	|949|
 |Completely solved puzzles	|51|
 
-The network had become surprisingly effective at basic elimination.
+This was recorded by identifying during evaluation what happened at an incorrect move. More specifically, I checked the board for any hidden or naked singles.
 
 A naked single occurs when only one digit can legally occupy a cell. The network has all the information necessary to identify this from its 20 neighboring cells.
 A hidden single occurs when a digit has only one possible location within a row, column, or box, even though that location has multiple legal candidates.
@@ -267,6 +267,9 @@ More advanced techniques make this limitation even clearer.
 </p>
 
 Ironically, the decision that made the network start learning in the first place also limited what it could eventually learn.
+
+One of the implementations I had considered was supplying inputs with candidate information instead of solely correct answers.
+When considering it I suspected the neural net would get confused between candidates and revealed cells, and decided to end the project before coming up with a solution.
 
 If I revisit this project, I'd be interested in experimenting with graph-based neural networks. Representing cells as nodes and exchanging information between neighboring cells would allow constraints to propagate beyond each cell's immediate neighborhood.
 One particularly interesting example is Recurrent Relational Networks, which applies this approach to Sudoku.
