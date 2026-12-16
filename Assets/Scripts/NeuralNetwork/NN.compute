@@ -1,3 +1,9 @@
+//////////////////////
+////  EVALUATION  ////
+//////////////////////
+
+#pragma multi_compile_local _ ACT_SIGMOID ACT_TANH ACT_RELU ACT_LEAKY_RELU
+
 //startingActivationIndex is the sum of the user inputs and all preceding layer neuron counts
 //startingWeightIndex is a sum of all previous inputs * outputs
 struct hiddenLayerData
@@ -35,15 +41,43 @@ float getBias(int outputNum, int startingIndex)
     return biases[idx];
 }
 
-float sigmoidTanh(float weightedInput)
+float activate(float x)
 {
-    return tanh(weightedInput) * 0.5 + 0.5;
+#if defined(ACT_SIGMOID)
+    return 1.0 / (1.0 + exp(-x));
+
+#elif defined(ACT_TANH)
+    return tanh(x);
+
+#elif defined(ACT_RELU)
+    return max(0.0, x);
+
+#elif defined(ACT_LEAKY_RELU)
+    return max(0.01 * x, x);
+
+#else
+    return tanh(x) * 0.5 + 0.5;
+#endif
 }
 
-//float sigmoidExp(float weightedInput)
-//{
-//    return 1.0 / (1.0 + exp(-weightedInput));
-//}
+float activationDerivative(float a)
+{
+#if defined(ACT_SIGMOID)
+    return a * (1.0 - a);
+
+#elif defined(ACT_TANH)
+    return 1.0 - a * a;
+
+#elif defined(ACT_RELU)
+    return a > 0.0 ? 1.0 : 0.0;
+
+#elif defined(ACT_LEAKY_RELU)
+    return a > 0.0 ? 1.0 : 0.01;
+
+#else
+    return 2.0 * a * (1.0 - a);
+#endif
+}
 
 void evaluateHiddenLayerAtOutput(int hiddenLayerNum, int sampleNum, int outNum)
 {
@@ -62,8 +96,8 @@ void evaluateHiddenLayerAtOutput(int hiddenLayerNum, int sampleNum, int outNum)
         weightedInput += getWeight(inNum, outNum, startingWeightIndex, numOutputs) * inputData[inputIdx];
     }
         
-    //put weightedInput through a specific sigmoid function to remap the values to (0, 1)
-    if (hiddenLayerNum < numHiddenLayers - 1) weightedInput = sigmoidTanh(weightedInput);
+    //put weightedInput through a specific activation function to remap the values to (0, 1)
+    if (hiddenLayerNum < numHiddenLayers - 1) weightedInput = activate(weightedInput);
     int outputIdx = outNum + numOutputs * sampleNum;
     outputData[outputIdx] = weightedInput;
 }
@@ -88,7 +122,10 @@ void evaluateLayer (uint3 id : SV_DispatchThreadID)
     evaluateHiddenLayerAtOutput(currentHiddenLayer, sampleNum, outputNum);
 }
 
-//training
+////////////////////
+////  TRAINING  ////
+////////////////////
+
 int numSamples;
 int numPuzzles;
 
@@ -113,7 +150,6 @@ void evaluateHiddenTrainingLayerAtOutput(int hiddenLayerNum, int outNum, int sam
     hiddenLayerData d = layerData[hiddenLayerNum];
     int numOutputs = d.numHiddenOutputs;
     int numInputs = d.numHiddenInputs;
-    int startingActivationIndex = d.startingActivationIndex;
     int startingWeightIndex = d.startingWeightIndex;
 
     int inputStartingIndex = hiddenLayerNum == 0 ? 0 : layerData[hiddenLayerNum - 1].startingActivationIndex;
@@ -127,9 +163,9 @@ void evaluateHiddenTrainingLayerAtOutput(int hiddenLayerNum, int outNum, int sam
         weightedInput += getWeight(inNum, outNum, startingWeightIndex, numOutputs) * getActivation(inputStartingIndex, sampleNum, inNum);
     }
         
-    //put weightedInput through a specific sigmoid function to remap the values to (0, 1)
+    //put weightedInput through specific activation functions to remap the values to (0, 1)
     //we want output layer to be raw
-    if (hiddenLayerNum < numHiddenLayers - 1) weightedInput = sigmoidTanh(weightedInput);
+    if (hiddenLayerNum < numHiddenLayers - 1) weightedInput = activate(weightedInput);
     setActivation(weightedInput, d.startingActivationIndex, sampleNum, outNum);
 }
 
@@ -151,25 +187,9 @@ void evaluateTrainingLayer(uint3 id : SV_DispatchThreadID)
     evaluateHiddenTrainingLayerAtOutput(currentHiddenLayer, outputNum, sampleNum);
 }
 
-//this is the NN's "custom function"
-//this & sizing params are where a lot of the ideas happen
-float determineLossMSE(float incorrect, float correct)
-{
-    float s = incorrect - correct;
-    return s * s;
-}
-
-//incredibly basic for now
-float determineDerivativeOfLossMSE(float incorrect, float correct)
-{
-    float s = incorrect - correct;
-    return 2 * s;
-}
 
 #define THREAD_COUNT 256
 
-//lossScratch is for parallel reduction
-groupshared float lossScratch[THREAD_COUNT];
 RWStructuredBuffer<float> sampleLosses;
 
 RWStructuredBuffer<float> writeDeltas;
@@ -177,89 +197,8 @@ StructuredBuffer<float> correctAnswers;
 
 StructuredBuffer<float> sampleTrainingWeights;
 
-//depricated
-//StructuredBuffer<int> unsolvedCount;
-//StructuredBuffer<int> unsolvedMask;
-
-//depricated, used when comparing 729 outputs per sample
-float determineSoftMax(uint neuronOutput, int startingActivationIndex, int sampleNum, int outputNeurons, out float loss, out float target)
-{
-    int outIndex = sampleNum * sampleStride + startingActivationIndex + neuronOutput;
-    
-    //index of the output corresponding to 0; groups the cell's nine possible numbers together
-    int initialIndex = outIndex - neuronOutput % 9;
-
-    
-    //find the max for stable exponents
-    float m = activations[initialIndex];
-    for (int j = 0; j < 9; j++)
-    {
-        m = max(activations[initialIndex + j], m);
-    }
-    
-    float sum = 0.0;
-    for (int i = 0; i < 9; i++)
-    {
-        float value = exp(activations[initialIndex + i] - m);
-        sum += value;
-    }
-    float probability = exp(activations[outIndex] - m) / sum;
-    target = correctAnswers[sampleNum * outputNeurons + neuronOutput];
-    
-    //adding target is a 0 or 1 multiplier that filters out everything
-    //but the correct answer
-    loss = target * (m + log(sum) - activations[outIndex]);
-    
-    return probability;
-}
-
-//used for 9 outputs per sample model
-float determineSimplifiedSoftMax(uint neuronOutput, int startingActivationIndex, int sampleNum, int outputNeurons, out float loss, out float target)
-{
-    //initial index no longer needs to directly find the corresponding cell because new sample model already refers to a specific cell
-    int initialIndex = sampleNum * sampleStride + startingActivationIndex;
-    int outIndex = initialIndex + neuronOutput;
-    
-    //find the max for stable exponents
-    float m = activations[initialIndex];
-    for (int j = 0; j < outputNeurons; j++)
-    {
-        m = max(activations[initialIndex + j], m);
-    }
-    
-    float sum = 0.0;
-    for (int i = 0; i < outputNeurons; i++)
-    {
-        float value = exp(activations[initialIndex + i] - m);
-        sum += value;
-    }
-     
-    //sum is now e^sum(logits - maxLogit) so they are scaled 0 - 1 (max logit is e^0 => 1.0)
-    //find the probability of our current output neuron
-    float probability = exp(activations[outIndex] - m) / sum;
-    target = correctAnswers[sampleNum * outputNeurons + neuronOutput];
-    
-    //adding target is a 0 or 1 multiplier that filters out everything
-    //but the correct answer
-    loss = target * (m + log(sum) - activations[outIndex]);
-    
-    return probability;
-    
-}
-
-float determineLossCrossEntropy(float correctOutput)
-{
-    return -log(correctOutput);
-}
-
 #pragma kernel evaluateCost
 
-//DEPRICATED
-//each group calculates calculates one sample
-//each thread handles subset of sample (sample/thread_count)
-
-//New:
-//each thread handles a sample/cell
 [numthreads(64, 1, 1)]
 void evaluateCost(uint3 id : SV_DispatchThreadID)
 {
@@ -269,31 +208,49 @@ void evaluateCost(uint3 id : SV_DispatchThreadID)
     if (sample >= (uint) numSamples)
         return;
     
-    //runs for all outputs & writes their deriv of loss (i.e., output activation gradients)
-    float currentLoss = 0.0;
-    
     float weight = sampleTrainingWeights[sample];
-    //int puzzle = sample / 81;
-    //float mask = unsolvedMask[sample];
-    int cell = sample % 81;
-    
-    //loops through the 9 output neurons for a cell
-    for (int neuronOutput = 0; neuronOutput < outputNeurons; neuronOutput++)
-    {
-        int index = outputNeurons * sample + neuronOutput;
-        //approximation is scaled output via softmax instead of tanh
-        float loss = 0.0;
-        float correct = 0.0;
-        float approximation = determineSimplifiedSoftMax(neuronOutput, d.startingActivationIndex, sample, outputNeurons, loss, correct);
+    int startIndex = sample * sampleStride + d.startingActivationIndex;
+ 
+    float logits[9];
+    float maxLogit = -3.402823466e+38F;//approx float.negativeInfinity
 
-        //instead of tanh the activation was soft max
-        //derivatives of soft max * dLoss => approx - correct
-        writeDeltas[index] = /*mask */(approximation - correct) * weight;
-        currentLoss += loss;
+    //determine all logits and max value
+    [unroll]
+    for (int i = 0; i < 9; i++)
+    {
+        logits[i] = activations[startIndex + i];
+        maxLogit = max(maxLogit, logits[i]);
     }
 
-    //turn sum into an average and record it
-    sampleLosses[sample] = /*mask */ currentLoss * weight;
+    float sumExp = 0.0;
+    float targetLogit = 0.0;
+
+    //perform exponential softmax scaling
+    [unroll]
+    for (int i = 0; i < 9; i++)
+    {
+        float target = correctAnswers[sample * 9 + i];
+
+        targetLogit += target * logits[i];
+
+        logits[i] = exp(logits[i] - maxLogit);
+        sumExp += logits[i];
+    }
+
+    float invSum = rcp(sumExp);
+
+    //record deltas
+    [unroll]
+    for (int i = 0; i < 9; i++)
+    {
+        int index = sample * 9 + i;
+        float probability = logits[i] * invSum;
+
+        writeDeltas[index] = (probability - correctAnswers[index]) * weight;
+    }
+
+    //record loss
+    sampleLosses[sample] = (log(sumExp) + (maxLogit - targetLogit)) * weight;
 }
 
 RWStructuredBuffer<float> averageLoss;
@@ -341,7 +298,7 @@ void costSampleReduction(uint threadID : SV_GroupIndex)
     
     
 }
-
+    
 /*
 Recorded data by now:
 
@@ -403,8 +360,8 @@ void backPropagateDelta(uint3 id : SV_DispatchThreadID)
     
     float activation = getActivation(inputStartingIndex, sample, neuronK);
     
-    //deriv of tanh
-    float sigmaPrime = 2.0 * activation * (1.0 - activation);
+    //deriv of activation
+    float sigmaPrime = activationDerivative(activation);
     activationDelta *= sigmaPrime;
     
     setActivationDelta(neuronK, neuronsK, sample, activationDelta);

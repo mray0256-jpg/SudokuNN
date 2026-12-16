@@ -3444,11 +3444,11 @@ RectTransform:
   - {fileID: 1363716598}
   m_Father: {fileID: 1908114838}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 1, y: 0.5}
-  m_AnchorMax: {x: 1, y: 0.5}
-  m_AnchoredPosition: {x: -250, y: 0}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 250, y: -150}
   m_SizeDelta: {x: 0, y: 0}
-  m_Pivot: {x: 1, y: 0.5}
+  m_Pivot: {x: 0, y: 1}
 --- !u!114 &242855574
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -6154,11 +6154,11 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 732681981}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 1, y: 0.5}
-  m_AnchorMax: {x: 1, y: 0.5}
-  m_AnchoredPosition: {x: -2, y: 0}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 2, y: -0}
   m_SizeDelta: {x: 0, y: 0}
-  m_Pivot: {x: 1, y: 0.5}
+  m_Pivot: {x: 0, y: 1}
 --- !u!114 &554019639
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -6186,7 +6186,7 @@ MonoBehaviour:
     m_BestFit: 0
     m_MinSize: 10
     m_MaxSize: 40
-    m_Alignment: 5
+    m_Alignment: 0
     m_AlignByGeometry: 0
     m_RichText: 1
     m_HorizontalOverflow: 1
@@ -7467,11 +7467,11 @@ RectTransform:
   - {fileID: 1897232102}
   m_Father: {fileID: 599395355}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 1, y: 0.5}
-  m_AnchorMax: {x: 1, y: 0.5}
-  m_AnchoredPosition: {x: -250, y: 0}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 250, y: -150}
   m_SizeDelta: {x: 0, y: 0}
-  m_Pivot: {x: 1, y: 0.5}
+  m_Pivot: {x: 0, y: 1}
 --- !u!114 &732681982
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -8235,11 +8235,11 @@ RectTransform:
   - {fileID: 1154215078}
   m_Father: {fileID: 1908114838}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0, y: 0}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 250, y: -150}
   m_SizeDelta: {x: 0, y: 0}
-  m_Pivot: {x: 0.5, y: 0.5}
+  m_Pivot: {x: 0, y: 1}
 --- !u!114 &854949971
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -8315,6 +8315,7 @@ MonoBehaviour:
   displayIncorrectTiles: 0
   allowIllegalTiles: 0
   auto: 0
+  renderInput: 0
   boardInput: {fileID: 1187563126}
 --- !u!4 &867122195
 Transform:
@@ -13117,11 +13118,11 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 854949970}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 2, y: 0}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 2, y: -0}
   m_SizeDelta: {x: 0, y: 0}
-  m_Pivot: {x: 0.5, y: 0.5}
+  m_Pivot: {x: 0, y: 1}
 --- !u!114 &1348006602
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -13149,7 +13150,7 @@ MonoBehaviour:
     m_BestFit: 0
     m_MinSize: 10
     m_MaxSize: 40
-    m_Alignment: 4
+    m_Alignment: 0
     m_AlignByGeometry: 0
     m_RichText: 1
     m_HorizontalOverflow: 1
@@ -13905,11 +13906,11 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 242855573}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 1, y: 0.5}
-  m_AnchorMax: {x: 1, y: 0.5}
-  m_AnchoredPosition: {x: -2, y: 0}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 2, y: -0}
   m_SizeDelta: {x: 0, y: 0}
-  m_Pivot: {x: 1, y: 0.5}
+  m_Pivot: {x: 0, y: 1}
 --- !u!114 &1446420263
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -13937,7 +13938,7 @@ MonoBehaviour:
     m_BestFit: 0
     m_MinSize: 10
     m_MaxSize: 40
-    m_Alignment: 5
+    m_Alignment: 0
     m_AlignByGeometry: 0
     m_RichText: 1
     m_HorizontalOverflow: 1
@@ -14063,11 +14064,11 @@ RectTransform:
   - {fileID: 16487625}
   m_Father: {fileID: 599395355}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0, y: 0}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 250, y: -150}
   m_SizeDelta: {x: 0, y: 0}
-  m_Pivot: {x: 0.5, y: 0.5}
+  m_Pivot: {x: 0, y: 1}
 --- !u!114 &1456679948
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -14434,11 +14435,11 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 1456679947}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 2, y: 0}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 2, y: -0}
   m_SizeDelta: {x: 0, y: 0}
-  m_Pivot: {x: 0.5, y: 0.5}
+  m_Pivot: {x: 0, y: 1}
 --- !u!114 &1518565486
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -14466,7 +14467,7 @@ MonoBehaviour:
     m_BestFit: 0
     m_MinSize: 10
     m_MaxSize: 40
-    m_Alignment: 4
+    m_Alignment: 0
     m_AlignByGeometry: 0
     m_RichText: 1
     m_HorizontalOverflow: 1
@@ -14986,7 +14987,6 @@ GameObject:
   m_Component:
   - component: {fileID: 1568426168}
   - component: {fileID: 1568426169}
-  - component: {fileID: 1568426170}
   m_Layer: 0
   m_Name: SudokuNeuralNetTest
   m_TagString: Untagged
@@ -15027,31 +15027,18 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SudokuNN
   bm: {fileID: 867122194}
-  algorithms: {fileID: 1568426170}
   NN: {fileID: 7200000, guid: 089b6dda488757248a43d3dc8378ad65, type: 3}
-  neuralNet: {fileID: 11400000, guid: c5f648673ab19de4f8e481b02a8c0c7c, type: 2}
+  neuralNet: {fileID: 11400000, guid: 3a8b4276da4983f43a8c500d014bbcd5, type: 2}
   train: {fileID: 100277352}
   test: {fileID: 1656346031}
   displayTime: 0.01
-  DEBUGCONTINUE: 0
   LossChart: {fileID: 239775429}
   successChart: {fileID: 1299196257}
   difficultyText: {fileID: 1332123972}
   iterationsPerLossChart: 1000
-  testAtPuzzleID: 0
+  stopRevealingExtraCellsAt: 0.5
+  testAtPuzzleID: 345000
   maxPuzzleID: 349000
---- !u!114 &1568426170
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1568426167}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 86aa6c57a9f0f62409e62359b73f3de3, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::AlgorithmBasic
 --- !u!1 &1571326231
 GameObject:
   m_ObjectHideFlags: 0

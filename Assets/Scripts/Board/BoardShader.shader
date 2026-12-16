@@ -2,7 +2,7 @@ Shader "Custom/BoardShader"
 {
     Properties
     {
-        _MainTex("Sprite Texture", 2D) = "white" {}
+        _MainTex ("Sprite Texture", 2D) = "white" {}
         _LightTileCol("Light Tile Color", Color) = (1.0, 1.0, 1.0, 1.0)
         _DarkTileCol("Dark Tile Color", Color) = (0.0, 0.0, 0.0, 1.0)
         _BorderCol("Border Color", Color) = (0.1, 0.1, 0.1, 1.0)
@@ -16,6 +16,7 @@ Shader "Custom/BoardShader"
         _SeamThickness("Border Thickness at Color Seams", float) = 0.3
 
         _FlashSpeed("Flash Speed", float) = 0.5
+        _FadeTime("Fade Time", float) = 1.0
     }
 
     SubShader
@@ -44,6 +45,9 @@ Shader "Custom/BoardShader"
                 StructuredBuffer<cellData> cellFlags;
             #endif
             
+            //necessary for sprite
+            TEXTURE2D(_MainTex);
+            SAMPLER(sampler_MainTex);
 
             struct Attributes
             {
@@ -57,9 +61,6 @@ Shader "Custom/BoardShader"
                 float2 uv : TEXCOORD0;
             };
 
-            TEXTURE2D(_MainTex);
-            SAMPLER(sampler_MainTex);
-
             CBUFFER_START(UnityPerMaterial)
                 float4 _LightTileCol;
                 float4 _DarkTileCol;
@@ -71,6 +72,7 @@ Shader "Custom/BoardShader"
                 float _BorderThickness;
                 float _SeamThickness;
                 float _FlashSpeed;
+                float _FadeTime;
             CBUFFER_END
 
             int _SelectedCell;
@@ -89,7 +91,8 @@ Shader "Custom/BoardShader"
                 bool incorrect = flags & 1u << 1;
                 bool given = flags & 1u << 2;
 
-                if(correct) return lerp(_ValidCol, baseCol, saturate(time * 0.25));
+                //if(correct) return float4(0, 0, 0, 0);
+                if(correct) return lerp(_ValidCol, baseCol, saturate(time * _FadeTime));
                 if(incorrect) return lerp(baseCol, _InvalidCol, (sin(time * /*_FlashSpeed*/ 3) * 0.5 + 0.5) * 0.35);
                 //if(given) return _ValidCol;
 
@@ -129,6 +132,7 @@ Shader "Custom/BoardShader"
                 else
                 {
                     color = isLightCol ? _LightTileCol : _DarkTileCol;
+
                     //apply flags
                     color = flagColorModifier(color, coord);
                 }

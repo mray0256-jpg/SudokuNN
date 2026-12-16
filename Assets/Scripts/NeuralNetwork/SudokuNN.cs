@@ -14,7 +14,6 @@ using UnityEditor;
 public class SudokuNN : MonoBehaviour
 {
     [SerializeField] private BoardManager bm;
-    [SerializeField] private AlgorithmBasic algorithms;
     [SerializeField] private ComputeShader NN;
     [SerializeField] private SavedNN neuralNet;
     [SerializeField] private Button train;
@@ -22,7 +21,6 @@ public class SudokuNN : MonoBehaviour
     [SerializeField] private float displayTime;
     private bool debug = false;
     private bool resetParametersWhenTraining = true;
-    public bool DEBUGCONTINUE = false;
 
     ComputeBuffer _Weights;
     ComputeBuffer _Biases;
@@ -33,6 +31,7 @@ public class SudokuNN : MonoBehaviour
     [SerializeField] private BarChart successChart;
     [SerializeField] private TMP_Text difficultyText;
     [SerializeField] private int iterationsPerLossChart = 100;
+    [SerializeField] [Range(0, 1)] private float stopRevealingExtraCellsAt = 0.5f;//point at puzzle training in which to stop revealing extra cells
     [SerializeField] public int testAtPuzzleID;
     [SerializeField] public int maxPuzzleID;
 
@@ -99,10 +98,14 @@ public class SudokuNN : MonoBehaviour
         evaluateLayerKernel = NN.FindKernel("evaluateLayer");
         layers = neuralNet.layers;
 
+        numCellsSolved = 0;
+        numCellsCompleted = 0;
+        averageCompletion = 0;
+        initializeChart();
+
         int numLayers = neuralNet.layers.Count;
         int maxOutputs = neuralNet.maxNeurons;
-        int evaluationSamples = 1;
-        if (neuralNet.inputModel == inputModelNN.basic) evaluationSamples = 81;
+        int evaluationSamples = 81;
 
         int bufferSize = evaluationSamples * maxOutputs;
 
@@ -117,6 +120,8 @@ public class SudokuNN : MonoBehaviour
 
         _Inputs = new ComputeBuffer(bufferSize, 4);
         _Outputs = new ComputeBuffer(bufferSize, 4);
+
+        ConfigureActivation();
 
         NN.SetBuffer(evaluateLayerKernel, "layerData", _HiddenLayerData);
         NN.SetBuffer(evaluateLayerKernel, "weights", _Weights);
@@ -258,11 +263,6 @@ public class SudokuNN : MonoBehaviour
                 nextPuzzle = true;
             }
 
-            //pause between each cell evaluation
-
-            //debug so user can manually trigger each iteration
-            //yield return new WaitUntil(() => DEBUGCONTINUE);
-            //DEBUGCONTINUE = false;
             if(!nextPuzzle) yield return new WaitForSeconds(displayTime);
             else yield return new WaitForSeconds(displayTime * 4);
             #endregion
@@ -369,48 +369,6 @@ public class SudokuNN : MonoBehaviour
         }
     }
 
-    void evaluateNetwork()
-    {
-        if (debug) Debug.Log("Beginning evaluation.");
-        evaluateLayerKernel = NN.FindKernel("evaluateLayer");
-        layers = neuralNet.layers;
-
-        int numLayers = neuralNet.layers.Count;
-        int maxOutputs = neuralNet.maxNeurons;
-        int evaluationSamples = 1;
-        if (neuralNet.inputModel == inputModelNN.basic) evaluationSamples = 81;
-
-        int bufferSize = evaluationSamples * maxOutputs;
-
-        _Weights = new ComputeBuffer(neuralNet.numWeights, 4);
-        _Weights.SetData(neuralNet.weights);
-
-        _Biases = new ComputeBuffer(neuralNet.numBiases, 4);
-        _Biases.SetData(neuralNet.biases);
-
-        _HiddenLayerData = new ComputeBuffer(numLayers, 20);
-        _HiddenLayerData.SetData(neuralNet.layers);
-
-        _Inputs = new ComputeBuffer(bufferSize, 4);
-        _Outputs = new ComputeBuffer(bufferSize, 4);
-
-        NN.SetBuffer(evaluateLayerKernel, "layerData", _HiddenLayerData);
-        NN.SetBuffer(evaluateLayerKernel, "weights", _Weights);
-        NN.SetBuffer(evaluateLayerKernel, "biases", _Biases);
-
-        NN.SetInt("numHiddenLayers", numLayers);
-        NN.SetInt("numEvaluationSamples", evaluationSamples);
-
-        int bestCandidateCell = 0;
-        setBoardData(testAtPuzzleID, neuralNet.inputs, neuralNet.inputModel, out bestCandidateCell);
-
-        if (debug) Debug.Log("Looping through layers!");
-        for (int layer = 0; layer < numLayers; layer++)
-        {
-            evaluateHiddenLayer(layer, evaluationSamples);
-        }
-        AsyncGPUReadback.Request(_Inputs, RequestCompletedPuzzle);
-    }
     void evaluateHiddenLayer(int layer, int evaluationSamples)
     {
         NN.SetInt("currentHiddenLayer", layer);
@@ -430,61 +388,6 @@ public class SudokuNN : MonoBehaviour
     }
 
     #region input
-
-    //depricated
-    void setBoardData(int boardID, int inputs, inputModelNN inputType, out int bestCandidateCell)
-    {
-        if (inputType == inputModelNN.basic)
-        {
-            bestCandidateCell = -1;
-
-            //needs one input per cell
-            float[] inputBoard = new float[inputs * 81];
-
-            evaluationBoard = bm.getStartingBoard(boardID);
-
-            for (int i = 0; i < 81; i++)
-            {
-
-                int xIdx = i % 9;
-                int yIdx = i / 9;
-
-                algorithms.determinePeers(evaluationBoard, xIdx, yIdx).CopyTo(inputBoard, i * inputs);
-            }
-
-            _Inputs.SetData(inputBoard);
-        }
-        else
-        {
-            //for now, we just use the completed puzzle
-            float[] inputBoard = new float[inputs];
-
-            evaluationBoard = bm.getStartingBoard(boardID);
-
-            if (inputType == inputModelNN.basic) inputBoard = convertBoardToBinary(evaluationBoard);
-            else inputBoard = algorithms.determineCandidates(evaluationBoard);
-
-            int bits = 0;
-            int bestNumCandidates = 10;
-            bestCandidateCell = 0;
-            for (int i = 0; i < inputBoard.Length; i++)
-            {
-                if (inputBoard[i] == 1) bits++;
-                if (i % 9 == 0)
-                {
-                    if (bits < bestNumCandidates && bits > 1)
-                    {
-                        bestCandidateCell = i;
-                        bestNumCandidates = bits;
-                    }
-                    bits = 0;
-                }
-            }
-
-            _Inputs.SetData(inputBoard);
-        }
-    }
-
     int setEvaluationInputs(int boardID = -1)
     {
         //boardID == -1 when continuing same puzzle.
@@ -504,7 +407,7 @@ public class SudokuNN : MonoBehaviour
             //cell is already solved
             if (evaluationBoard[xIdx][yIdx] > 0) continue;
             evaluationSamples++;
-            algorithms.recordPeers(evaluationBoard, xIdx, yIdx, inputBoard);
+            recordPeers(evaluationBoard, xIdx, yIdx, inputBoard);
         }
 
         _Inputs.SetData(inputBoard);
@@ -525,94 +428,6 @@ public class SudokuNN : MonoBehaviour
     }
 
     #endregion
-
-    //only used in single-cell evaluation
-    void RequestCompletedPuzzle(AsyncGPUReadbackRequest request)
-    {
-        if (request.hasError)
-        {
-            Debug.LogError("Weights readback error!");
-            return;
-        }
-
-        var data = request.GetData<float>();
-
-        float bestOverallConfidence = float.NegativeInfinity;
-        int bestOverallCell = -1;
-        int bestOverallDigit = -1;
-
-        for (int cell = 0; cell < 81; cell++)
-        {
-            if (evaluationBoard[cell % 9][cell / 9] > 0) continue;
-
-            int start = cell * 9;
-
-            //current best guess for digit at specific cell
-            float maxLogit = float.NegativeInfinity;
-
-            for (int digit = 0; digit < 9; digit++) maxLogit = Mathf.Max(maxLogit, data[start + digit]);
-
-            //denom
-            float sumExp = 0f;
-            for (int digit = 0; digit < 9; digit++) sumExp += Mathf.Exp(data[start + digit] - maxLogit);
-
-            //find highest prob
-            for (int digit = 0; digit < 9; digit++)
-            {
-                float probability =
-                    Mathf.Exp(data[start + digit] - maxLogit) / sumExp;
-
-                if (probability > bestOverallConfidence)
-                {
-                    bestOverallConfidence = probability;
-                    bestOverallCell = cell;
-                    bestOverallDigit = digit + 1;
-                }
-            }
-        }
-
-        if (bestOverallCell < 0)
-        {
-            Debug.Log("Puzzle already solved.");
-            releaseEvaluationData();
-            return;
-        }
-
-        if(debug) Debug.Log($"Prediction: cell={bestOverallCell}, " + $"digit={bestOverallDigit}, " + $"confidence={bestOverallConfidence:F6}");
-
-        //solves one cell at a time instead of the whole puzzle
-        evaluationBoard[bestOverallCell % 9][bestOverallCell / 9] = bestOverallDigit;
-
-        /*
-         * obsolete-solves the whole puzzle at once
-        for (int cell = 0; cell < 81; cell++)
-        {
-            float highestConfidence = float.NegativeInfinity;
-            int bestDigitIndex = 0;
-
-            for (int digitIndex = 0; digitIndex < 9; digitIndex++)
-            {
-                int outputIndex = cell * 9 + digitIndex;
-                float confidence = data[outputIndex];
-
-                if (confidence > highestConfidence )
-                {
-                    highestConfidence = confidence;
-                    bestDigitIndex = digitIndex;
-                }
-            }
-
-            int row = cell / 9;
-            int column = cell % 9;
-
-            nnBoard[row][column] = bestDigitIndex + 1;
-        }
-        */
-        if (debug) Debug.Log("Evaluation complete. Rendering puzzle.");
-        bm.RenderAlgorithmInput(evaluationBoard);
-        releaseEvaluationData();
-    }
-
     void releaseEvaluationData()
     {
         _Inputs?.Release();
@@ -668,7 +483,7 @@ public class SudokuNN : MonoBehaviour
 
     void beginTraining()
     {
-        if (!isTraining)
+        if (!isTraining && !isAnimating)
         {
             StartCoroutine(initializeNetwork());
         }
@@ -676,12 +491,17 @@ public class SudokuNN : MonoBehaviour
     }
     IEnumerator initializeNetwork()
     {
+        //for fair comparison sets seeds to the same value
+        UnityEngine.Random.InitState(42);
+
         isTraining = true;
         numBatches = neuralNet.numBatches;
         float learningRate = neuralNet.learningRate;
         startTrainingTime = Time.time;
 
         layers = neuralNet.layers;
+
+        ConfigureActivation();
 
         //first, create inputs
         int sizeOfWeights = 0;
@@ -786,9 +606,6 @@ public class SudokuNN : MonoBehaviour
 
         NN.SetInt("numHiddenLayers", layers.Count);
 
-        //depricated--use compact samples, only sending unsolved cells
-        //NN.SetInt("numSamples", maxSamples);
-
         NN.SetInt("sampleStride", sampleStride);
 
         NN.SetFloat("learningRate", learningRate);
@@ -815,10 +632,11 @@ public class SudokuNN : MonoBehaviour
 
         if (debug) Debug.Log("Intialization complete. Beginning training.");
 
-        clearChart();
+        clearChart();   
+        UnityEngine.Random.InitState(1234);
         for (int i = 0; i < neuralNet.numBatches; i++)
         {
-            setTrainingData(i, neuralNet.numBatches, sampleStride, neuralNet.inputModel);
+            setTrainingData(i, neuralNet.numBatches, sampleStride);
             trainNetwork(layers.Count, i);
             if (i % 10 == 0) yield return null;
         }
@@ -838,13 +656,6 @@ public class SudokuNN : MonoBehaviour
 
         NN.Dispatch(evaluateCostKernel, Mathf.CeilToInt(numSamples / 64f), 1, 1);
 
-        /*
-        if (iter % iterationsPerLossChart == 0 || iter == numBatches - 1)
-        {
-            AsyncGPUReadback.Request(_ReadDeltas, RequestDeltasReceived);
-        }
-        */
-
         if (iter % iterationsPerLossChart == 0 || iter == numBatches - 1) getLoss(iter);
 
         //finally, backpropagate layer
@@ -856,57 +667,6 @@ public class SudokuNN : MonoBehaviour
 
         setWeightsAndBiases();
     }
-
-    #region delete
-
-    void RequestDeltasReceived(AsyncGPUReadbackRequest request)
-    {
-        if (request.hasError)
-        {
-            Debug.LogError("Deltas readback error!");
-            return;
-        }
-
-        int numZero = 0;
-        int numOther = 0;
-
-        var data = request.GetData<float>();
-        for (int i = 0; i < data.Length; i++)
-        {
-            if (data[i] == 0) numZero++;
-            else numOther++;
-        }
-
-        Debug.Log("NumZero: " + numZero);
-        Debug.Log("NumOther: " + numOther);
-    }
-
-    #endregion
-
-    //TODO
-    void trainCellIterationNetwork(int numLayers, int iter)
-    {
-        //first, evaluate sample
-        for (int i = 0; i < numLayers; i++) evaluateTrainingLayer(i);
-
-        //just to be sure
-        NN.SetInt("currentHiddenLayer", numLayers - 1);
-        NN.SetBuffer(evaluateCostKernel, "writeDeltas", _ReadDeltas);
-
-        NN.Dispatch(evaluateCostKernel, maxSamples, 1, 1);
-
-        if (iter % iterationsPerLossChart == 0 || iter == numBatches - 1) getLoss(iter);
-
-        //finally, backpropagate layer
-        for (int i = numLayers - 1; i >= 0; i--) backPropagateLayer(i);
-
-        //save new weights and biases
-        (_Weights, _NewWeights) = (_NewWeights, _Weights);
-        (_Biases, _NewBiases) = (_NewBiases, _Biases);
-
-        setWeightsAndBiases();
-    }
-
 
     void evaluateTrainingLayer(int layer)
     {
@@ -961,7 +721,7 @@ public class SudokuNN : MonoBehaviour
         }
         var data = request.GetData<float>();
         loss = data[0];
-        //if (debug) Debug.Log($"Completed batch {trainingIter}. Training time: {Time.time}. Cost of batch: {loss}");
+
         chartLoss(loss, trainingIter);
     }
 
@@ -1037,9 +797,13 @@ public class SudokuNN : MonoBehaviour
     }
     void initializeWeights()
     {
-        foreach (hiddenLayerData d in layers)
+        for(int layer = 0; layer < layers.Count; layer++)
         {
-            float limit = Mathf.Sqrt(6f / (d.numHiddenInputs + d.numHiddenOutputs));
+            hiddenLayerData d = layers[layer];
+            //use Xavier initialization for tanh & sigmoid and He initialization for everything else.
+            bool useHe = neuralNet.activationFunction == ActivationFunction.ReLU || neuralNet.activationFunction == ActivationFunction.LeakyReLU;
+            bool isOutputLayer = layer == layers.Count - 1;
+            float limit = useHe && !isOutputLayer ? Mathf.Sqrt(6f / d.numHiddenInputs) : Mathf.Sqrt(6f / (d.numHiddenInputs + d.numHiddenOutputs));
 
             int numLayerWeights = d.numHiddenInputs * d.numHiddenOutputs;
 
@@ -1052,27 +816,19 @@ public class SudokuNN : MonoBehaviour
         }
     }
 
-    void setTrainingData(int trainingID, int maxBatches, int sampleStride, inputModelNN inputType)
+    void setTrainingData(int trainingID, int maxBatches, int sampleStride)
     {
-        //for now, we just use the completed puzzle
-        //int numActivations = sampleStride * maxSamples;
         int numPuzzles = maxSamples / 81;
-        //float[] inputActivations = new float[numActivations];
-        //float[] correctAnswers = new float[9 * maxSamples];
-
-        //int[] unsolvedCounts = new int[numPuzzles];
-        //int[] unsolvedMasks = new int[maxSamples];
 
         float t = (float)trainingID / maxBatches;
 
         //basic ease in cubic
-        float u = t * t * t;
-        //u = 0; if we don't want number of puzzles to increase
+        //u represents whether to reuse boards when training to reaffirm patterns
+        float u = t * t * t;//slowly adds more puzzle set
         u = t;//starts with all puzzles
 
         int maxUnlockedPuzzle = Mathf.Max(0, Mathf.FloorToInt((trainingID - 1) * u)) + 8;
-        maxUnlockedPuzzle = Mathf.Max(maxUnlockedPuzzle, numPuzzles - 1);
-        maxUnlockedPuzzle = Mathf.Min(maxUnlockedPuzzle, 9998);
+        maxUnlockedPuzzle = Mathf.Clamp(maxUnlockedPuzzle, numPuzzles - 1, maxPuzzleID - 5001);
 
         int maxStartID = maxUnlockedPuzzle - numPuzzles + 1;
         int startID = UnityEngine.Random.Range(0, maxStartID + 1);
@@ -1089,81 +845,41 @@ public class SudokuNN : MonoBehaviour
             int sampleID = startID + puzzle;
             int puzzleSampleStart = sampleIdx;
 
-            int[][] board = bm.getStartingBoard(sampleID);
-            int[][] completedBoard = bm.getCompletedBoard(sampleID);
-            //float[] completedBinaryBoard = convertBoardToBinary(completedBoard);
-            //float[] binaryBoard;
-            switch (inputType)
+            bm.ReadTrainingPuzzle(sampleID, out int[][] board, out int[][] completedBoard);
+            revealArbitraryGivens(board, completedBoard, trainingID, maxBatches);
+
+            int numUnsolved = 0;
+
+            for (int j = 0; j < 81; j++)
             {
-                //case (inputModelNN.candidates):
-                //    binaryBoard = algorithms.determineCandidates(board);
+                int xIdx = j % 9;
+                int yIdx = j / 9;
+                bool unsolved = board[xIdx][yIdx] < 1;
 
-                //    //forces specific cell evaluation based on num candidates
-                //    completedBinaryBoard = collapseCompletedBoard(binaryBoard, completedBinaryBoard);
+                if (!unsolved) continue;
+                
+                numUnsolved++;
 
-                //    binaryBoard.CopyTo(inputActivations, puzzle * sampleStride);
-                //    completedBinaryBoard.CopyTo(correctAnswers, puzzle * 729);
-                //    break;
-                default:
-                    revealArbitraryGivens(board, completedBoard, trainingID, maxBatches);
-                    //binaryBoard = convertBoardToBinary(board);
+                //record peers both only used when recording unsolved and doesn't create temporary memory
+                peerInputs.Clear();
+                recordPeers(board, xIdx, yIdx, peerInputs);
 
-                    break;
+                int activationStart = sampleIdx * sampleStride;
+                peerInputs.CopyTo(trainingActivations, activationStart);
+
+                int answerStart = sampleIdx * neuralNet.outputs;
+
+                //reserve 0s
+                Array.Clear(trainingCorrectAnswers, answerStart, neuralNet.outputs);
+                int correctDigit = completedBoard[xIdx][yIdx] - 1;
+                trainingCorrectAnswers[answerStart + correctDigit] = 1f;
+                sampleIdx++;
             }
-
-            //reminder
-            bool ignoreSolvedCells = true;
-            if (ignoreSolvedCells)
+                
+            float sampleWeight = 1f / numUnsolved;
+            for (int sample = puzzleSampleStart; sample < sampleIdx; sample++)
             {
-                //int[] unsolvedMask = new int[81];
-                int numUnsolved = 0;
-
-                for (int j = 0; j < 81; j++)
-                {
-                    int xIdx = j % 9;
-                    int yIdx = j / 9;
-                    bool unsolved = board[xIdx][yIdx] < 1;
-                    //unsolvedMask[j] = unsolved ? 1 : 0;
-                    if (!unsolved) continue;
-                
-                    numUnsolved++;
-
-                    //record peers both only used when recording unsolved and doesn't create temporary memory
-                    peerInputs.Clear();
-                    algorithms.recordPeers(board, xIdx, yIdx, peerInputs);
-
-                    int activationStart = sampleIdx * sampleStride;
-                    peerInputs.CopyTo(trainingActivations, activationStart);
-
-                    //puzzle * 81 leaves a spot for each cell, + sampleStride * j represents placing a network worth of activations at each matrix slice [sampleStride][sampleStride]... => [peers, restOfStride][peers, restOfStride]...
-                    //algorithms.determinePeers(board, xIdx, yIdx).CopyTo(inputActivations, (puzzle * 81 + j) * sampleStride);
-
-                    //reserve blocks of 9 for each sample, puzzle * 81 => cells * 9 => 9 bits per cell
-                    //completedBinaryBoard[(j * 9)..((j + 1) * 9)].CopyTo(correctAnswers, (puzzle * 81 + j) * 9);
-
-                    int answerStart = sampleIdx * neuralNet.outputs;
-
-                    //reserve 0s
-                    Array.Clear(trainingCorrectAnswers, answerStart, neuralNet.outputs);
-                    int correctDigit = completedBoard[xIdx][yIdx] - 1;
-                    trainingCorrectAnswers[answerStart + correctDigit] = 1f;
-                    sampleIdx++;
-                }
-
-                //if (trainingID < 5 && puzzle == 0)
-                //{
-                //    Debug.Log($"Batch {trainingID}: unsolved = {numUnsolved}");
-                //}
-                
-                float sampleWeight = 1f / numUnsolved;
-                for (int sample = puzzleSampleStart; sample < sampleIdx; sample++)
-                {
-                    sampleTrainingWeights[sample] = sampleWeight;
-                }
-
-                //need to change unsolved indexing in the compute shader
-                //unsolvedCounts[puzzle] = numUnsolved;
-                //unsolvedMask.CopyTo(unsolvedMasks, puzzle * 81);
+                sampleTrainingWeights[sample] = sampleWeight;
             }
         }
 
@@ -1220,7 +936,8 @@ public class SudokuNN : MonoBehaviour
         isTraining = false;
     #if UNITY_EDITOR
         EditorUtility.SetDirty(neuralNet);
-        AssetDatabase.SaveAssets();
+        EditorUtility.SetDirty(neuralNet);
+        AssetDatabase.SaveAssetIfDirty(neuralNet);
 
         Debug.Log($"Saved neural network: {neuralNet.name}");
     #endif
@@ -1267,43 +984,21 @@ public class SudokuNN : MonoBehaviour
 
     #region other
 
-    float[] convertBoardToBinary(int[][] board)
-    {
-        float[] binaryBoard = new float[729];
-
-        for (int x = 0; x < 9; x++)
-        {
-            for (int y = 0; y < 9; y++)
-            {
-                int digit = board[x][y];
-                if (digit < 1 || digit > 9)
-                    continue;
-
-                int cellIndex = y * 9 + x;
-                int digitIndex = digit - 1;
-                binaryBoard[cellIndex * 9 + digitIndex] = 1f;
-            }
-        }
-        return binaryBoard;
-    }
-
-
-    //private int[] temp = new int[] { 0, 1, 2, 3, 4, 5, 6, 7, 8};
     void revealArbitraryGivens(int[][] board, int[][] completedBoard, int trainingID, int maxTrainingIterations)
     {
-        //uses trainingID for a function
-        //linearly interpolates first half of training samples to gradually reduce
-        //lower bound threshold for range of extra givens
+        //linearly interpolates first half of training samples to gradually reduce lower bound threshold for range of extra givens
         //this trains the NN on mostly solved puzzles to progressively sparser puzzles
-        float t = 1f - 2f * trainingID / maxTrainingIterations;
+        float u = stopRevealingExtraCellsAt < 0.001f ? 0f : 1.0f / stopRevealingExtraCellsAt;
+        float t = 1f - u * trainingID / maxTrainingIterations;
         t = Mathf.Clamp01(t);
 
-        //temp
-        //t = 0.8f;
+        if (t == 0) return;
 
+        //target ranges of extra cells to reveal
         int minTarget = Mathf.RoundToInt(Mathf.Lerp(1f, 75f, t));
         int maxTarget = Mathf.RoundToInt(Mathf.Lerp(40f, 75f, t));
 
+        //randomize reveal range to not create predictable pattern for NN
         int targetRevealed = UnityEngine.Random.Range(minTarget, maxTarget + 1);//upper bound exclusive
 
         List<int> emptyCells = new List<int>();
@@ -1322,8 +1017,6 @@ public class SudokuNN : MonoBehaviour
         int additionalToReveal = Mathf.Max(0, targetRevealed - currentRevealed);
         additionalToReveal = Mathf.Min(additionalToReveal, emptyCells.Count);
 
-        //if(trainingID % 100 == 0) Debug.Log($"t: {t}, min: {minTarget}, max: {maxTarget}, target: {targetRevealed}, trainingID: {trainingID}");
-
         //shuffle empty
         for (int i = emptyCells.Count - 1; i > 0; i--)
         {
@@ -1340,39 +1033,82 @@ public class SudokuNN : MonoBehaviour
 
             board[x][y] = completedBoard[x][y];
         }
-
-        //temp, forcibly removes the same cell set
-        //if(additionalToReveal == 0) board[temp[trainingID % 9]][temp[trainingID % 9]] = -1;
-    }
-
-    //This function finds best cell(s) to evaluate next based on minimum candidates
-    //currently NN performs poorly when using this method
-    float[] collapseCompletedBoard(float[] binaryBoard, float[] completedBoard)
-    {
-        float[] newCompletedBoard = new float[729];
-        int bestCandidateCell = 0;
-        int bestNumCandidates = 10;
-        int bits = 0;
-        for(int i = 0; i < binaryBoard.Length; i++)
-        {
-            if (binaryBoard[i] == 1) bits++;
-            if(i % 9 == 0)
-            {
-                if (bits < bestNumCandidates && bits > 1)
-                {
-                    bestCandidateCell = i;
-                    bestNumCandidates = bits;
-                }
-                bits = 0;
-            }
-        }
-        newCompletedBoard[bestCandidateCell] = completedBoard[bestCandidateCell];
-        return newCompletedBoard;
     }
 
     float remap(float num, float min, float max, float newMin, float newMax)
     {
         return newMin + (num - min) * (newMax - newMin) / (max - min);
+    }
+
+    public void recordPeers(int[][] board, int xIdx, int yIdx, List<float> inputs)
+    {
+        int firstIndex = inputs.Count;
+        for (int i = 0; i < 180; i++) inputs.Add(0);
+
+        int peerIdx = 0;
+        //record row
+        for (int row = 0; row < 9; row++)
+        {
+            if (row == xIdx) continue;
+
+            int value = board[row][yIdx];
+            if (value > 0)
+            {
+                inputs[firstIndex + peerIdx * 9 + value - 1] = 1;
+            }
+
+            peerIdx++;
+        }
+
+        //record col
+        for (int col = 0; col < 9; col++)
+        {
+            if (col == yIdx) continue;
+
+            int value = board[xIdx][col];
+            if (value > 0)
+            {
+                inputs[firstIndex + peerIdx * 9 + value - 1] = 1;
+            }
+
+            peerIdx++;
+        }
+
+        //record box
+        for (int box = 0; box < 9; box++)
+        {
+            int row = (xIdx / 3) * 3 + box / 3;
+            int col = (yIdx / 3) * 3 + box % 3;
+
+            if (col == yIdx || row == xIdx) continue;
+
+            int value = board[row][col];
+            if (value > 0)
+            {
+                inputs[firstIndex + peerIdx * 9 + value - 1] = 1;
+            }
+
+            peerIdx++;
+        }
+
+        if (peerIdx != 20) Debug.Log("Peer index issue! Is: " + peerIdx);
+    }
+
+    void ConfigureActivation()
+    {
+        ActivationFunction activation = neuralNet.activationFunction;
+
+        NN.SetKeyword(new LocalKeyword(NN, "ACT_SIGMOID"),
+            activation == ActivationFunction.Sigmoid);
+
+        NN.SetKeyword(new LocalKeyword(NN, "ACT_TANH"),
+            activation == ActivationFunction.Tanh);
+
+        NN.SetKeyword(new LocalKeyword(NN, "ACT_RELU"),
+            activation == ActivationFunction.ReLU);
+
+        NN.SetKeyword(new LocalKeyword(NN, "ACT_LEAKY_RELU"),
+            activation == ActivationFunction.LeakyReLU);
     }
     #endregion
 }

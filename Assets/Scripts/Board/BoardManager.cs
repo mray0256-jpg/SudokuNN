@@ -16,20 +16,15 @@ public class BoardManager : MonoBehaviour
     public bool allowIllegalTiles;
 
     public bool auto = false;
+    public bool renderInput;
     
     private int currentID;
-    private float currentDifficulty;
-    //private bool allowInput;//TODO
 
     [SerializeField]
     private BoardInput boardInput;
     private Vector2Int? selectedCell;
     private int[][] board;
     private int[][] completedBoard;
-
-    private List<int> emptyCoords;
-    private List<int> filledCoords;
-    private List<int> givenCoords;
 
     void Start()
     {
@@ -92,26 +87,6 @@ public class BoardManager : MonoBehaviour
     #endregion
 
     #region algorithmInput
-
-    public void RenderAlgorithmInput(int[][] algorithmBoard)
-    {
-        for (int x = 0; x < 9; x++)
-        {
-            for (int y = 0; y < 9; y++)
-            {
-                int number = algorithmBoard[x][y];
-
-                bool isGiven = board[x][y] != -1;
-                bool isCorrect = completedBoard[x][y] == number;
-                boardRenderer.clearFlags(x, y);
-                if (isGiven) boardRenderer.addFlag(x, y, BoardRenderer.cellFlag.Given);
-                if (!isCorrect) boardRenderer.addFlag(x, y, BoardRenderer.cellFlag.Invalid);
-
-                cellManager.WriteToCell(x, y, number);
-            }
-        }
-    }
-
     public bool RenderSingleInput(int xIdx, int yIdx, int digit)
     {
         //bool isGiven = board[xIdx][yIdx] != -1;
@@ -255,23 +230,32 @@ public class BoardManager : MonoBehaviour
     #endregion
 
     #region loading
-    public int[][] getCompletedBoard(int boardID)
+    private readonly int[][] trainingBoard = CreateGrid();
+    private readonly int[][] trainingSolution = CreateGrid();
+    public void ReadTrainingPuzzle(int id,
+        out int[][] puzzle, out int[][] solution)
     {
-        return completedBoard;
+        puzzle = trainingBoard;
+        solution = trainingSolution;
+
+        ReadPuzzle(id, puzzle, solution);
     }
 
     public int[][] getStartingBoard(int boardID)
     {
-        int maxSize = catalogue.games.Length;
-        if (boardID >= maxSize)
+        board ??= CreateGrid();
+        completedBoard ??= CreateGrid();
+
+        ReadPuzzle(boardID, board, completedBoard);
+
+        for (int y = 0; y < 9; y++)
         {
-            Debug.LogError($"BoardID {boardID} too large!");
-            boardID = boardID % maxSize;
+            for (int x = 0; x < 9; x++)
+            {
+                cellManager.WriteToCell(x, y, board[x][y]);
+            }
         }
-        if (board == null) initializeBoards();
-        SudokuGame game = catalogue.games[boardID];
-        prepareBoard(game.initialBoard, false);
-        prepareBoard(game.completedBoard, true);
+
         return board;
     }
 
@@ -293,63 +277,38 @@ public class BoardManager : MonoBehaviour
         }
     }
 
-    private void LoadGame(int desiredID = -1, float difficulty = -1)
+    private void LoadGame(int desiredID = -1)
     {
-        //for now
-        currentID = desiredID == -1 && difficulty == -1 ? (int)Random.Range(0, catalogue.games.Length) : 0;
+        currentID = desiredID < 0
+            ? Random.Range(0, catalogue.games.Length)
+            : desiredID;
 
-        //coord lists
-        emptyCoords = new List<int>();
-        filledCoords = new List<int>();
-        givenCoords = new List<int>();
-
-        initializeBoards();
-
-        //now, grab gameID SudokuGame out of our catalogue
-        //eventually replace with one that can also search for specific difficulty
-        SudokuGame game = catalogue.games[currentID];
-        prepareBoard(game.initialBoard, false);
-        prepareBoard(game.completedBoard, true);
-        currentDifficulty = game.difficulty;//nothing is done with this yet
+        getStartingBoard(currentID);
     }
 
-    private void prepareBoard(string stringBoard, bool isCompletedBoard)
+    private static int[][] CreateGrid()
     {
-        for(int currentCoord = 0; currentCoord < 81; currentCoord++)
-        {
-            char charAtCoord = stringBoard.ElementAt(currentCoord);
-            int valueAtCoord = charAtCoord == '.' ? -1 : charAtCoord - '0';
-            Vector2Int cell = new Vector2Int(currentCoord % 9, currentCoord / 9);
-            if (!isCompletedBoard)
-            {
-                if (valueAtCoord > 0) givenCoords.Add(currentCoord);
-                else emptyCoords.Add(currentCoord);
-                setValueAtCoord(cell.x, cell.y, valueAtCoord);
-                cellManager.WriteToCell(cell.x, cell.y, valueAtCoord);
-            }
-            else setCompletedValueAtCoord(cell.x, cell.y, valueAtCoord);
-        }
+        var grid = new int[9][];
+
+        for (int x = 0; x < 9; x++)
+            grid[x] = new int[9];
+
+        return grid;
     }
 
-    private void initializeBoards()
+    private void ReadPuzzle(int id, int[][] puzzle, int[][] solution)
     {
-        board = new int[9][];
-        for (int i = 0; i < 9; i++)
+        SudokuGame game = catalogue.games[id];
+
+        for (int i = 0; i < 81; i++)
         {
-            board[i] = new int[9];
-            for (int j = 0; j < 9; j++)
-            {
-                board[i][j] = -1;
-            }
-        }
-        completedBoard = new int[9][];
-        for (int i = 0; i < 9; i++)
-        {
-            completedBoard[i] = new int[9];
-            for (int j = 0; j < 9; j++)
-            {
-                completedBoard[i][j] = -1;
-            }
+            int x = i % 9;
+            int y = i / 9;
+
+            char digit = game.initialBoard[i];
+
+            puzzle[x][y] = digit == '.' ? -1 : digit - '0';
+            solution[x][y] = game.completedBoard[i] - '0';
         }
     }
 

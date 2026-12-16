@@ -1,6 +1,4 @@
 using System;
-using Unity.Mathematics;
-using UnityEditor.U2D.Aseprite;
 using UnityEngine;
 
 public class BoardRenderer : MonoBehaviour
@@ -25,27 +23,32 @@ public class BoardRenderer : MonoBehaviour
         Given = 1u << 2,
     }
 
-    private void Awake()
+    private void OnEnable()
     {
-        // Creates a material instance belonging to this renderer.
-        boardMat = this.gameObject.GetComponent<SpriteRenderer>().material;
+        boardMat = GetComponent<SpriteRenderer>().sharedMaterial;
 
-        cellBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 81, 8);
+        cellBuffer = new GraphicsBuffer(
+            GraphicsBuffer.Target.Structured, 81, 8);
 
-        if(cellFlags == null)
-        {
-            cellFlags = new cellFlagData[81];
-            for (int i = 0; i < 81; i++) cellFlags[i] = new cellFlagData();
-        }
-        else
-        {
-            for (int i = 0; i < 81; i++) clearFlags(i / 9, i % 9);
-        }
+        cellFlags = new cellFlagData[81];
 
         setCellBuffer();
         deselect();
+
         boardMat.SetBuffer("cellFlags", cellBuffer);
         boardMat.EnableKeyword(CellBufferKeyword);
+    }
+
+    private void OnDisable()
+    {
+        if (boardMat != null)
+        {
+            boardMat.DisableKeyword(CellBufferKeyword);
+            boardMat.SetBuffer("cellFlags", (GraphicsBuffer)null);
+        }
+
+        cellBuffer?.Dispose();
+        cellBuffer = null;
     }
 
     public void selectCell(int x, int y)
@@ -103,12 +106,6 @@ public class BoardRenderer : MonoBehaviour
         }
         return true;
     }
-
-    private void OnDestroy()
-    {
-        cellBuffer?.Dispose();
-    }
-
     private void setCellBuffer()
     {
         cellBuffer.SetData(cellFlags);

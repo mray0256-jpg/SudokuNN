@@ -43,6 +43,7 @@ Material:
     m_Floats:
     - _BorderThickness: 0.015
     - _EnableExternalAlpha: 0
+    - _FadeTime: 1.24
     - _FlashSpeed: 1
     - _LineThickness: 1
     - _SeamThickness: 0.05

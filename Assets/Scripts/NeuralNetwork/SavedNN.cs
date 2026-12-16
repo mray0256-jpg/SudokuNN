@@ -2,18 +2,14 @@ using System.Collections.Generic;
 using System;
 using UnityEngine;
 
-public enum trainingType
+public enum ActivationFunction
 {
-    singleIteration,
-    cellIteration
-};
-
-public enum inputModelNN
-{
-    basic,
-    candidates,
-    reducedCandidates
-};
+    ScaledTanh,
+    Sigmoid,
+    Tanh,
+    ReLU,
+    LeakyReLU
+}
 
 [Serializable]
 public struct hiddenLayerData
@@ -29,7 +25,7 @@ public struct hiddenLayerData
 [CreateAssetMenu(fileName = "SavedNN", menuName = "Scriptable Objects/SavedNN")]
 public class SavedNN : ScriptableObject
 {
-    //[Header("General")]
+    [Header("General")]
     public string neuralNetworkName;
     public float cost;
     public float successRate;
@@ -40,16 +36,13 @@ public class SavedNN : ScriptableObject
     [HideInInspector] public int numWeights;
     [HideInInspector] public int numBiases;
     [HideInInspector] public int maxNeurons;
-    [HideInInspector] public int successfulTrials;
-    [HideInInspector] public int totalTrials;
 
-    //[Header("Training Data")]
+    [Header("Configuration")]
     public int inputs;
     public int outputs;
     public int numBatches;
     public int puzzlesPerBatch;
-    public int costModel;
-    public inputModelNN inputModel;
+    public ActivationFunction activationFunction;
     public float learningRate;
     public List<hiddenLayerData> layers = new();
 }
