@@ -305,7 +305,8 @@ The SudokuNeuralNetTest GameObject exposes evaluation speed, starting puzzle ID,
 Training initializes new parameters and saves the resulting weights and biases to the assigned ScriptableObject.
 Keep the input size at 180 and the final output layer at nine when using the existing Sudoku encoding.
 Feel free to try beating my accuracy.
-Creating a puzzle catalogue
+
+### Creating a puzzle catalogue
 The editor tool under Tools → Bake Puzzleset generates a serialized puzzle catalogue from the included CSV dataset. Users can specify the catalogue size and filter for easy puzzles.
 
 Assign the resulting catalogue to the SudokuBoard GameObject.
